@@ -1,0 +1,6 @@
+{
+  "name": "My House Gym Trainer",
+  "description": "Mobile-first home fitness app with a talking animated personal trainer, lip-sync voice coaching, and instant 4-language offline support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
