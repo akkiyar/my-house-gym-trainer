@@ -264,9 +264,9 @@ export function AskVoiceCoachModal({
 
       if (isOnline) {
         const controller = new AbortController();
-        const timeoutId = window.setTimeout(() => controller.abort(), 9000);
+        const timeoutId = window.setTimeout(() => controller.abort(), 15000);
         try {
-          const response = await fetch('/api/chat', {
+          const response = await fetch('/api/coach', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             signal: controller.signal,
