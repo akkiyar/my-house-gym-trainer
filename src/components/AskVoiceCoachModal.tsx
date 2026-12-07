@@ -8,13 +8,10 @@ import {
   LanguageCode,
   ProgressiveOverloadLevel,
 } from '../types/workout';
-import { generateCoachReply } from '../utils/coachBrain';
 import {
   CoachDailyQuotaStatus,
   consumeCoachDailyQuestion,
-  loadBodyAgeProfile,
   loadCoachDailyQuota,
-  loadDailySteps,
 } from '../utils/storage';
 import { SpeechTelemetry, voiceCoach } from '../utils/voiceCoach';
 import { CoachAvatarContext, HairCap } from './CoachHeadOverlay';
@@ -71,7 +68,7 @@ interface ChatMessage {
   sender: 'user' | 'coach';
   text: string;
   topicTag?: string;
-  sourceQuery?: string;
+  isConnectionError?: boolean;
 }
 
 const IDLE_TELEMETRY: SpeechTelemetry = {
@@ -109,8 +106,6 @@ export function AskVoiceCoachModal({
   bmiProfile,
   injuryMode,
   streak,
-  totalWorkouts,
-  overloadLevel,
   customization,
   onSelectLanguage,
   onOpenProModal,
@@ -120,6 +115,7 @@ export function AskVoiceCoachModal({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [isListening, setIsListening] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<SpeechTelemetry>(IDLE_TELEMETRY);
   const [quota, setQuota] = useState<CoachDailyQuotaStatus>(() =>
@@ -131,6 +127,7 @@ export function AskVoiceCoachModal({
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const isRequestInFlightRef = useRef(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -201,33 +198,12 @@ export function AskVoiceCoachModal({
     prevLanguageRef.current = language;
     stopListening();
     setMessages((prev) => {
-      if (!prev.some((m) => m.sender === 'coach' && m.sourceQuery)) return prev;
-      return prev.map((m) => {
-        if (m.sender !== 'coach' || !m.sourceQuery) return m;
-        const localized = generateCoachReply(m.sourceQuery, {
-          language,
-          weightKg,
-          bmiProfile,
-          injuryMode,
-          streak,
-          totalWorkouts,
-          overloadLevel,
-          dailySteps: loadDailySteps(),
-          age: loadBodyAgeProfile()?.actualAge ?? null,
-        });
-        return { ...m, text: localized.text, topicTag: localized.topicTag };
-      });
+      if (!prev.some((m) => m.isConnectionError)) return prev;
+      return prev.map((m) =>
+        m.isConnectionError ? { ...m, text: LANGUAGE_PACKS[language].ui.askCoachConnectionError } : m,
+      );
     });
-  }, [
-    language,
-    weightKg,
-    bmiProfile,
-    injuryMode,
-    streak,
-    totalWorkouts,
-    overloadLevel,
-    stopListening,
-  ]);
+  }, [language, stopListening]);
 
   const isOpenRef = useRef(isOpen);
   isOpenRef.current = isOpen;
@@ -235,14 +211,14 @@ export function AskVoiceCoachModal({
   const askCoachQuestion = useCallback(
     async (questionText: string) => {
       const cleaned = questionText.trim();
-      if (!cleaned) return;
+      if (!cleaned || isRequestInFlightRef.current) return;
 
-      const nextQuota = consumeCoachDailyQuestion(isPro, new Date(), {
+      const currentQuota = loadCoachDailyQuota(isPro, new Date(), {
         freeLimit: freeCoachDailyLimit,
         proLimit: proCoachDailyLimit,
       });
-      setQuota(nextQuota);
-      if (!nextQuota.allowed) {
+      setQuota(currentQuota);
+      if (currentQuota.remaining <= 0) {
         stopListening();
         return;
       }
@@ -254,50 +230,71 @@ export function AskVoiceCoachModal({
         { id: `u-${stamp}`, sender: 'user', text: cleaned },
       ]);
 
+      const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      if (!isOnline) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `c-${stamp}`,
+            sender: 'coach',
+            text: pack.ui.askCoachConnectionError,
+            isConnectionError: true,
+          },
+        ]);
+        return;
+      }
+
       const currentBmi =
         bmiProfile && bmiProfile.heightCm > 0
           ? Number((bmiProfile.weightKg / Math.pow(bmiProfile.heightCm / 100, 2)).toFixed(1))
           : null;
 
+      isRequestInFlightRef.current = true;
+      setIsLoading(true);
       let remoteReply: string | null = null;
-      const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 15000);
 
-      if (isOnline) {
-        const controller = new AbortController();
-        const timeoutId = window.setTimeout(() => controller.abort(), 15000);
-        try {
-          const response = await fetch('/api/coach', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: controller.signal,
-            body: JSON.stringify({
-              question: cleaned,
-              language,
-              userProfile: {
-                name: userName ?? null,
-                weight: weightKg,
-                bmi: currentBmi,
-                streak,
-                injuryFilter: injuryMode,
-                isPro,
-              },
-            }),
-          });
-          const contentType = response.headers.get('content-type') ?? '';
-          if (response.ok && contentType.includes('application/json')) {
-            const data = (await response.json()) as { reply?: unknown };
-            if (typeof data?.reply === 'string' && data.reply.trim().length > 0) {
-              remoteReply = data.reply.trim();
-            }
+      try {
+        const response = await fetch('/api/coach', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            question: cleaned,
+            language,
+            userProfile: {
+              name: userName ?? null,
+              weight: weightKg,
+              bmi: currentBmi,
+              streak,
+              injuryFilter: injuryMode,
+              isPro,
+            },
+          }),
+        });
+        const contentType = response.headers.get('content-type') ?? '';
+        if (response.ok && contentType.includes('application/json')) {
+          const data = (await response.json()) as { reply?: unknown };
+          if (typeof data?.reply === 'string' && data.reply.trim().length > 0) {
+            remoteReply = data.reply.trim();
           }
-        } catch {
-          // Network/offline/API errors silently fall back to offline AI Coach
-        } finally {
-          window.clearTimeout(timeoutId);
         }
+      } catch {
+        // Handled below with friendly localized connection error (no quota deducted)
+      } finally {
+        window.clearTimeout(timeoutId);
+        isRequestInFlightRef.current = false;
+        setIsLoading(false);
       }
 
       if (remoteReply) {
+        const updatedQuota = consumeCoachDailyQuestion(isPro, new Date(), {
+          freeLimit: freeCoachDailyLimit,
+          proLimit: proCoachDailyLimit,
+        });
+        setQuota(updatedQuota);
+
         const spokenText = remoteReply
           .replace(/[*_`#]+/g, ' ')
           .replace(/\s+/g, ' ')
@@ -325,38 +322,15 @@ export function AskVoiceCoachModal({
         return;
       }
 
-      const offlineReply = generateCoachReply(cleaned, {
-        language,
-        weightKg,
-        bmiProfile,
-        injuryMode,
-        streak,
-        totalWorkouts,
-        overloadLevel,
-        dailySteps: loadDailySteps(),
-        age: loadBodyAgeProfile()?.actualAge ?? null,
-      });
-
       setMessages((prev) => [
         ...prev,
         {
           id: `c-${stamp}`,
           sender: 'coach',
-          text: offlineReply.text,
-          topicTag: offlineReply.topicTag,
-          sourceQuery: cleaned,
+          text: pack.ui.askCoachConnectionError,
+          isConnectionError: true,
         },
       ]);
-
-      if (isOpenRef.current) {
-        voiceCoach.speak({
-          text: offlineReply.spokenText,
-          lang: language,
-          locale: pack.locale,
-          driveLipSync: true,
-          forceSpeak: true,
-        });
-      }
     },
     [
       isPro,
@@ -368,10 +342,9 @@ export function AskVoiceCoachModal({
       bmiProfile,
       injuryMode,
       streak,
-      totalWorkouts,
-      overloadLevel,
       pack.locale,
       pack.ui.askCoachCoachLabel,
+      pack.ui.askCoachConnectionError,
       stopListening,
     ],
   );
@@ -381,6 +354,7 @@ export function AskVoiceCoachModal({
       stopListening();
       return;
     }
+    if (isLoading) return;
 
     const freshQuota = loadCoachDailyQuota(isPro, new Date(), {
       freeLimit: freeCoachDailyLimit,
@@ -443,7 +417,7 @@ export function AskVoiceCoachModal({
 
   const handleSubmitText = (e: FormEvent) => {
     e.preventDefault();
-    if (!inputText.trim()) return;
+    if (isLoading || !inputText.trim()) return;
     const freshQuota = loadCoachDailyQuota(isPro, new Date(), {
       freeLimit: freeCoachDailyLimit,
       proLimit: proCoachDailyLimit,
@@ -721,7 +695,13 @@ export function AskVoiceCoachModal({
               </div>
             ) : (
               <div key={msg.id} className="flex justify-start">
-                <div className="max-w-[94%] rounded-2xl rounded-tl-sm border border-white/10 bg-[#151C28] px-3.5 py-3 text-sm leading-relaxed text-[#E2E8F0]">
+                <div
+                  className={`max-w-[94%] rounded-2xl rounded-tl-sm border px-3.5 py-3 text-sm leading-relaxed ${
+                    msg.isConnectionError
+                      ? 'border-amber-400/35 bg-amber-400/10 text-amber-100'
+                      : 'border-white/10 bg-[#151C28] text-[#E2E8F0]'
+                  }`}
+                >
                   <div className="mb-1.5 flex items-center justify-between gap-2">
                     <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#C6FF00]">
                       {pack.ui.askCoachCoachLabel}
@@ -736,6 +716,20 @@ export function AskVoiceCoachModal({
                 </div>
               </div>
             ),
+          )}
+          {isLoading && (
+            <div className="flex justify-start">
+              <div className="rounded-2xl rounded-tl-sm border border-white/10 bg-[#151C28] px-3.5 py-2.5 text-sm text-[#9CA3AF]">
+                <span className="mb-1 block text-[10px] font-extrabold uppercase tracking-wider text-[#C6FF00]">
+                  {pack.ui.askCoachCoachLabel}
+                </span>
+                <span className="inline-flex items-center gap-1" aria-label="Loading">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#C6FF00] animate-bounce" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#C6FF00] animate-bounce [animation-delay:120ms]" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#C6FF00] animate-bounce [animation-delay:240ms]" />
+                </span>
+              </div>
+            </div>
           )}
           <div ref={chatEndRef} />
         </div>
@@ -777,9 +771,9 @@ export function AskVoiceCoachModal({
             <button
               type="button"
               onClick={handleToggleMic}
-              disabled={isLimitReached && !isListening}
+              disabled={(isLimitReached || isLoading) && !isListening}
               className={`flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl px-4 text-sm font-extrabold transition-all ${
-                isLimitReached && !isListening
+                (isLimitReached || isLoading) && !isListening
                   ? 'bg-[#1A2232] text-[#64748B] cursor-not-allowed'
                   : isListening
                     ? 'border border-rose-400 bg-rose-500 text-white animate-pulse cursor-pointer'
@@ -826,7 +820,7 @@ export function AskVoiceCoachModal({
             />
             <button
               type="submit"
-              disabled={isLimitReached || !inputText.trim()}
+              disabled={isLimitReached || isLoading || !inputText.trim()}
               className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#22D3EE] px-4 text-xs font-extrabold text-[#090B0F] transition-colors hover:bg-[#4ee0f6] disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
             >
               <Send className="h-3.5 w-3.5" aria-hidden="true" />
