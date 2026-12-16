@@ -37,6 +37,7 @@ const KEYS = {
   dailySteps: 'mhgt_daily_steps',
   coachDailyQuota: 'mhgt_coach_daily_quota',
   userName: 'mhgt_user_name',
+  registeredContact: 'mhgt_registered_contact',
 } as const;
 
 export const DEFAULT_COACH_CUSTOMIZATION: CoachCustomization = {
@@ -351,6 +352,14 @@ export function loadSubscriptionState(): SubscriptionState {
               ? parsed.activatedVipCode.trim().toUpperCase()
               : null,
           ownerFreePreview,
+          registeredContact:
+            typeof parsed.registeredContact === 'string' && parsed.registeredContact.trim()
+              ? parsed.registeredContact.trim()
+              : loadRegisteredContact(),
+          expiresAt:
+            typeof parsed.expiresAt === 'string' && parsed.expiresAt.trim()
+              ? parsed.expiresAt.trim()
+              : null,
         };
       }
     }
@@ -365,10 +374,16 @@ export function loadSubscriptionState(): SubscriptionState {
     isOwner: false,
     activatedVipCode: null,
     ownerFreePreview: false,
+    registeredContact: loadRegisteredContact(),
+    expiresAt: null,
   };
 }
 
 export function saveSubscriptionState(state: SubscriptionState) {
+  const sanitizedContact =
+    typeof state.registeredContact === 'string' && state.registeredContact.trim()
+      ? state.registeredContact.trim()
+      : loadRegisteredContact();
   const sanitized: SubscriptionState = {
     isPro: Boolean(state.isPro),
     tier: state.isPro ? state.tier : 'free',
@@ -380,9 +395,29 @@ export function saveSubscriptionState(state: SubscriptionState) {
         ? state.activatedVipCode.trim().toUpperCase()
         : null,
     ownerFreePreview: Boolean(state.isOwner && state.ownerFreePreview),
+    registeredContact: sanitizedContact ?? null,
+    expiresAt:
+      state.isPro && typeof state.expiresAt === 'string' && state.expiresAt.trim()
+        ? state.expiresAt.trim()
+        : null,
   };
   writeStorageItem(KEYS.subscription, JSON.stringify(sanitized));
   writeStorageItem(KEYS.pro, sanitized.isPro ? 'true' : 'false');
+  if (sanitizedContact) {
+    saveRegisteredContact(sanitizedContact);
+  }
+}
+
+export function clearSubscriptionStorage() {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(KEYS.subscription);
+    window.localStorage.removeItem(KEYS.pro);
+    window.localStorage.removeItem(KEYS.registeredContact);
+    window.localStorage.removeItem('mhgt_vip_registry');
+  } catch {
+    // ignore storage restrictions
+  }
 }
 
 export function loadWeightEntries(): WeightEntry[] {
@@ -889,5 +924,53 @@ export function saveUserName(name: string): string | null {
   writeStorageItem(KEYS.userName, cleaned);
   return cleaned;
 }
+
+export function loadRegisteredContact(): string | null {
+  const raw = readStorageItem(KEYS.registeredContact);
+  if (!raw) return null;
+  const cleaned = raw.trim().slice(0, 120);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+export function saveRegisteredContact(contact: string): string | null {
+  const cleaned = contact.trim().slice(0, 120);
+  if (!cleaned) return null;
+  writeStorageItem(KEYS.registeredContact, cleaned);
+  return cleaned;
+}
+
+/**
+ * Clears ONLY stale transient caches (remote config cache, sessionStorage, CacheStorage,
+ * speechSynthesis queue) while preserving 100% of user workout progress, streaks, weights,
+ * plans, and Pro/VIP status, then reloads the app cleanly.
+ */
+export async function performSafeAutoRepairAndRefresh(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  try {
+    window.speechSynthesis?.cancel();
+  } catch {
+    // ignore speech cancel errors
+  }
+  try {
+    window.sessionStorage?.clear();
+  } catch {
+    // ignore sessionStorage restrictions
+  }
+  try {
+    window.localStorage.removeItem('mhgt_remote_app_config');
+  } catch {
+    // ignore storage restrictions
+  }
+  try {
+    if ('caches' in window && typeof window.caches?.keys === 'function') {
+      const cacheNames = await window.caches.keys();
+      await Promise.all(cacheNames.map((name) => window.caches.delete(name)));
+    }
+  } catch {
+    // ignore CacheStorage restrictions
+  }
+  window.location.reload();
+}
+
 
 
