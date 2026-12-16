@@ -20,15 +20,36 @@ interface StoredVipRecord {
   createdAt: string;
 }
 
+export interface CloudProPassRecord {
+  id: string;
+  contactKey: string;
+  contactDisplay: string;
+  contactType: 'email' | 'phone';
+  tier: 'gym_pro' | 'yoga_premium' | 'vip_bundle';
+  billingCycle: 'monthly' | 'yearly';
+  paymentId: string | null;
+  vipCode: string | null;
+  deviceId: string;
+  activatedAt: string;
+  expiresAt: string;
+  status: 'active' | 'revoked';
+}
+
 interface VipRequestBody {
   action?: unknown;
   code?: unknown;
+  vipCode?: unknown;
   deviceId?: unknown;
   ownerCode?: unknown;
   friendName?: unknown;
+  contact?: unknown;
+  tier?: unknown;
+  billingCycle?: unknown;
+  paymentId?: unknown;
 }
 
 const KV_STORAGE_KEY = 'mhgt:vip_registry_v1';
+const KV_PRO_PASSES_KEY = 'mhgt:pro_passes_v1';
 const OWNER_MASTER_CODE = process.env.OWNER_MASTER_CODE?.trim().toUpperCase() || 'OWNER2255';
 
 const INITIAL_VIP_RECORDS: StoredVipRecord[] = [
@@ -52,6 +73,7 @@ const INITIAL_VIP_RECORDS: StoredVipRecord[] = [
 
 const globalForVip = globalThis as unknown as {
   __mhgtVipMemoryStore?: StoredVipRecord[];
+  __mhgtProPassMemoryStore?: CloudProPassRecord[];
 };
 
 function getMemoryStore(): StoredVipRecord[] {
@@ -65,6 +87,17 @@ function setMemoryStore(entries: StoredVipRecord[]) {
   globalForVip.__mhgtVipMemoryStore = entries.map((item) => ({ ...item }));
 }
 
+function getProPassMemoryStore(): CloudProPassRecord[] {
+  if (!globalForVip.__mhgtProPassMemoryStore) {
+    globalForVip.__mhgtProPassMemoryStore = [];
+  }
+  return globalForVip.__mhgtProPassMemoryStore;
+}
+
+function setProPassMemoryStore(passes: CloudProPassRecord[]) {
+  globalForVip.__mhgtProPassMemoryStore = passes.map((item) => ({ ...item }));
+}
+
 function normalizeCode(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   return raw.trim().toUpperCase().replace(/\s+/g, '');
@@ -74,6 +107,43 @@ function normalizeDeviceId(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   const cleaned = raw.trim();
   return /^[a-zA-Z0-9_-]{6,80}$/.test(cleaned) ? cleaned : '';
+}
+
+function normalizeContact(
+  raw: unknown,
+): { contactKey: string; contactDisplay: string; contactType: 'email' | 'phone' } | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().slice(0, 120);
+  if (!trimmed) return null;
+
+  if (trimmed.includes('@')) {
+    const email = trimmed.toLowerCase();
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      return { contactKey: email, contactDisplay: email, contactType: 'email' };
+    }
+    return null;
+  }
+
+  let digits = trimmed.replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) {
+    digits = digits.slice(2);
+  }
+  if (digits.length === 11 && digits.startsWith('0')) {
+    digits = digits.slice(1);
+  }
+  if (/^\d{10}$/.test(digits)) {
+    return { contactKey: digits, contactDisplay: digits, contactType: 'phone' };
+  }
+  return null;
+}
+
+function normalizeTier(raw: unknown): 'gym_pro' | 'yoga_premium' | 'vip_bundle' {
+  if (raw === 'yoga_premium' || raw === 'vip_bundle') return raw;
+  return 'gym_pro';
+}
+
+function normalizeBillingCycle(raw: unknown): 'monthly' | 'yearly' {
+  return raw === 'yearly' ? 'yearly' : 'monthly';
 }
 
 function isValidVipCodeFormat(code: string): boolean {
@@ -142,6 +212,45 @@ function sanitizeRecords(raw: unknown): StoredVipRecord[] {
   return list;
 }
 
+function sanitizeProPasses(raw: unknown): CloudProPassRecord[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const list: CloudProPassRecord[] = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Partial<CloudProPassRecord>;
+    const contact = normalizeContact(rec.contactKey ?? rec.contactDisplay);
+    if (!contact || seen.has(contact.contactKey)) continue;
+    seen.add(contact.contactKey);
+    const deviceId = normalizeDeviceId(rec.deviceId) || 'dev_cloud';
+    list.push({
+      id: typeof rec.id === 'string' && rec.id ? rec.id : `pass_${i}_${contact.contactKey}`,
+      contactKey: contact.contactKey,
+      contactDisplay: contact.contactDisplay,
+      contactType: contact.contactType,
+      tier: normalizeTier(rec.tier),
+      billingCycle: normalizeBillingCycle(rec.billingCycle),
+      paymentId: typeof rec.paymentId === 'string' && rec.paymentId ? rec.paymentId.slice(0, 100) : null,
+      vipCode:
+        typeof rec.vipCode === 'string' && isValidVipCodeFormat(normalizeCode(rec.vipCode))
+          ? normalizeCode(rec.vipCode)
+          : null,
+      deviceId,
+      activatedAt:
+        typeof rec.activatedAt === 'string' && rec.activatedAt
+          ? rec.activatedAt
+          : new Date().toISOString(),
+      expiresAt:
+        typeof rec.expiresAt === 'string' && rec.expiresAt
+          ? rec.expiresAt
+          : new Date(Date.now() + 30 * 86400000).toISOString(),
+      status: rec.status === 'revoked' ? 'revoked' : 'active',
+    });
+  }
+  return list;
+}
+
 async function loadRegistry(): Promise<StoredVipRecord[]> {
   const kv = getKvConfig();
   if (!kv) {
@@ -194,6 +303,61 @@ async function saveRegistry(records: StoredVipRecord[]): Promise<void> {
   }
 }
 
+async function loadProPasses(): Promise<CloudProPassRecord[]> {
+  const kv = getKvConfig();
+  if (!kv) {
+    return getProPassMemoryStore();
+  }
+  try {
+    const res = await fetch(`${kv.url}/get/${encodeURIComponent(KV_PRO_PASSES_KEY)}`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${kv.token}`,
+      },
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      return getProPassMemoryStore();
+    }
+    const data = (await res.json()) as { result?: unknown };
+    if (data.result === null || data.result === undefined) {
+      return getProPassMemoryStore();
+    }
+    const parsed: unknown =
+      typeof data.result === 'string' ? JSON.parse(data.result) : data.result;
+    const passes = sanitizeProPasses(parsed);
+    setProPassMemoryStore(passes);
+    return passes;
+  } catch {
+    return getProPassMemoryStore();
+  }
+}
+
+async function saveProPasses(passes: CloudProPassRecord[]): Promise<void> {
+  const clean = sanitizeProPasses(passes);
+  setProPassMemoryStore(clean);
+  const kv = getKvConfig();
+  if (!kv) return;
+
+  try {
+    await fetch(`${kv.url}/set/${encodeURIComponent(KV_PRO_PASSES_KEY)}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${kv.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(JSON.stringify(clean)),
+    });
+  } catch {
+    // fallback already saved in memory store
+  }
+}
+
+function computeExpiryIso(billingCycle: 'monthly' | 'yearly'): string {
+  const days = billingCycle === 'yearly' ? 365 : 30;
+  return new Date(Date.now() + days * 86400000).toISOString();
+}
+
 export default async function handler(req: ServerlessRequest, res: ServerlessResponse) {
   res.setHeader?.('Cache-Control', 'no-store');
 
@@ -205,6 +369,127 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
 
   const body = parseBody(req.body);
   const action = typeof body.action === 'string' ? body.action.trim().toLowerCase() : '';
+
+  if (action === 'register_pro') {
+    const contact = normalizeContact(body.contact);
+    const deviceId = normalizeDeviceId(body.deviceId);
+    if (!contact || !deviceId) {
+      res.status(400).json({ ok: false, error: 'Valid email or 10-digit mobile and deviceId required' });
+      return;
+    }
+
+    const tier = normalizeTier(body.tier);
+    const billingCycle = normalizeBillingCycle(body.billingCycle);
+    const paymentId =
+      typeof body.paymentId === 'string' && body.paymentId.trim()
+        ? body.paymentId.trim().slice(0, 100)
+        : null;
+    const rawVipCode = normalizeCode(body.vipCode);
+    let verifiedVipCode: string | null = null;
+
+    if (rawVipCode && isValidVipCodeFormat(rawVipCode)) {
+      const entries = await loadRegistry();
+      const vipMatch = entries.find((e) => e.code === rawVipCode);
+      if (vipMatch && (!vipMatch.lockedDeviceId || vipMatch.lockedDeviceId === deviceId)) {
+        verifiedVipCode = rawVipCode;
+      }
+    }
+
+    if (!isOwnerAuthorized(body.ownerCode) && !verifiedVipCode) {
+      res.status(403).json({ ok: false, error: 'Owner authorization or verified VIP code is required' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const expiresAt = computeExpiryIso(billingCycle);
+    const passes = await loadProPasses();
+    const nextPass: CloudProPassRecord = {
+      id: `pass_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      contactKey: contact.contactKey,
+      contactDisplay: contact.contactDisplay,
+      contactType: contact.contactType,
+      tier,
+      billingCycle,
+      paymentId,
+      vipCode: verifiedVipCode,
+      deviceId,
+      activatedAt: nowIso,
+      expiresAt,
+      status: 'active',
+    };
+
+    const updatedPasses = [
+      nextPass,
+      ...passes.filter((item) => item.contactKey !== contact.contactKey),
+    ];
+    await saveProPasses(updatedPasses);
+
+    res.status(200).json({
+      ok: true,
+      pass: nextPass,
+      storageMode: getKvConfig() ? 'kv' : 'memory',
+    });
+    return;
+  }
+
+  if (action === 'restore_pro') {
+    const contact = normalizeContact(body.contact);
+    const deviceId = normalizeDeviceId(body.deviceId);
+    if (!contact || !deviceId) {
+      res.status(400).json({
+        restored: false,
+        reason: 'INVALID_CONTACT',
+        error: 'Valid email or 10-digit mobile required',
+      });
+      return;
+    }
+
+    const passes = await loadProPasses();
+    const matchIdx = passes.findIndex(
+      (item) => item.contactKey === contact.contactKey && item.status === 'active',
+    );
+    if (matchIdx === -1) {
+      res.status(200).json({ restored: false, reason: 'NOT_FOUND' });
+      return;
+    }
+
+    const matched = passes[matchIdx];
+    const expiryMs = Date.parse(matched.expiresAt);
+    if (Number.isFinite(expiryMs) && expiryMs <= Date.now()) {
+      res.status(200).json({
+        restored: false,
+        reason: 'EXPIRED',
+        expiresAt: matched.expiresAt,
+      });
+      return;
+    }
+
+    // Transfer 1-device lock on both Pro pass and any linked VIP registry entry
+    const updatedPass: CloudProPassRecord = {
+      ...matched,
+      deviceId,
+    };
+    const nextPasses = passes.map((item, idx) => (idx === matchIdx ? updatedPass : item));
+    await saveProPasses(nextPasses);
+
+    if (updatedPass.vipCode) {
+      const entries = await loadRegistry();
+      const vipIdx = entries.findIndex((e) => e.code === updatedPass.vipCode);
+      if (vipIdx !== -1) {
+        const nextEntries = entries.map((e, idx) =>
+          idx === vipIdx ? { ...e, lockedDeviceId: deviceId } : e,
+        );
+        await saveRegistry(nextEntries);
+      }
+    }
+
+    res.status(200).json({
+      restored: true,
+      pass: updatedPass,
+      storageMode: getKvConfig() ? 'kv' : 'memory',
+    });
+    return;
+  }
 
   if (action === 'activate' || action === 'verify') {
     const code = normalizeCode(body.code);
@@ -234,10 +519,39 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
       await saveRegistry(updated);
     }
 
+    let cloudExpiresAt: string | null = null;
+    if (action === 'activate') {
+      const contact = normalizeContact(body.contact);
+      if (contact) {
+        const expiresAt = computeExpiryIso('yearly');
+        cloudExpiresAt = expiresAt;
+        const passes = await loadProPasses();
+        const linkedPass: CloudProPassRecord = {
+          id: `pass_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          contactKey: contact.contactKey,
+          contactDisplay: contact.contactDisplay,
+          contactType: contact.contactType,
+          tier: 'vip_bundle',
+          billingCycle: 'yearly',
+          paymentId: null,
+          vipCode: code,
+          deviceId,
+          activatedAt: new Date().toISOString(),
+          expiresAt,
+          status: 'active',
+        };
+        await saveProPasses([
+          linkedPass,
+          ...passes.filter((item) => item.contactKey !== contact.contactKey),
+        ]);
+      }
+    }
+
     res.status(200).json({
       allowed: true,
       code,
       lockedDeviceId: deviceId,
+      expiresAt: cloudExpiresAt,
     });
     return;
   }
@@ -301,6 +615,50 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
     const updated = entries.filter((entry) => entry.code !== code && entry.id !== code);
     await saveRegistry(updated);
     res.status(200).json({ ok: true, entries: updated });
+    return;
+  }
+
+  if (action === 'unlink_device') {
+    const deviceId = normalizeDeviceId(body.deviceId);
+    if (!deviceId) {
+      res.status(400).json({ ok: false, error: 'Valid deviceId is required' });
+      return;
+    }
+
+    const optionalCode = normalizeCode(body.code);
+    const entries = await loadRegistry();
+    let unlinkedVipCount = 0;
+    const nextEntries = entries.map((entry) => {
+      const matchesDevice = entry.lockedDeviceId === deviceId;
+      const matchesOptionalCode = !optionalCode || entry.code === optionalCode;
+      if (matchesDevice && matchesOptionalCode) {
+        unlinkedVipCount += 1;
+        return { ...entry, lockedDeviceId: null };
+      }
+      return entry;
+    });
+    if (unlinkedVipCount > 0) {
+      await saveRegistry(nextEntries);
+    }
+
+    const passes = await loadProPasses();
+    let unlinkedPassCount = 0;
+    const nextPasses = passes.map((pass) => {
+      if (pass.deviceId === deviceId) {
+        unlinkedPassCount += 1;
+        return { ...pass, deviceId: 'dev_unlinked' };
+      }
+      return pass;
+    });
+    if (unlinkedPassCount > 0) {
+      await saveProPasses(nextPasses);
+    }
+
+    res.status(200).json({
+      ok: true,
+      unlinkedVipCount,
+      unlinkedPassCount,
+    });
     return;
   }
 
