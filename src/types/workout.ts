@@ -173,6 +173,41 @@ export interface SubscriptionState {
   isOwner?: boolean;
   activatedVipCode?: string | null;
   ownerFreePreview?: boolean;
+  registeredContact?: string | null;
+  expiresAt?: string | null;
+}
+
+export interface CloudProPassRecord {
+  id: string;
+  contactKey: string;
+  contactDisplay: string;
+  contactType: 'email' | 'phone';
+  tier: PaidPlanTier;
+  billingCycle: BillingCycle;
+  paymentId: string | null;
+  vipCode: string | null;
+  deviceId: string;
+  activatedAt: string;
+  expiresAt: string;
+  status: 'active' | 'revoked';
+}
+
+export interface SupportTicketRecord {
+  id: string;
+  contactKey: string | null;
+  contactDisplay: string | null;
+  deviceId: string | null;
+  language: LanguageCode;
+  category: 'payment' | 'glitch' | 'account' | 'general';
+  message: string;
+  hasScreenshot: boolean;
+  utrOrTransactionId: string | null;
+  paymentAmount: string | null;
+  paymentDate: string | null;
+  aiSummary: string;
+  status: 'pending' | 'approved' | 'resolved';
+  issuedVipCode: string | null;
+  createdAt: string;
 }
 
 export interface RemoteAppConfig {
@@ -541,9 +576,8 @@ export interface LanguagePack {
     proFeature2: string;
     proFeature3: string;
     subscribeNow: string;
-    demoUnlockLabel: string;
-    demoLockLabel: string;
-    paymentProcessing: string;
+    paymentLinkUnavailableMsg: string;
+    paymentLinkOpenedNotice: string;
     paymentSuccessMsg: string;
     proLockedHint: string;
     proStageLockedTitle: string;
@@ -568,6 +602,7 @@ export interface LanguagePack {
     vipCodeActivateAction: string;
     vipCodeInvalidMsg: string;
     vipCodeDeviceLockedMsg: string;
+    vipCodeVerifyNetworkError: string;
     vipDeviceBoundBadge: string;
     vipDeviceUnclaimedBadge: string;
     ownerProActivatedNotice: string;
@@ -781,6 +816,7 @@ export interface LanguagePack {
     askCoachFreeLimitReached: string;
     askCoachProLimitReached: string;
     askCoachUpgradeCta: string;
+    askCoachConnectionError: string;
     // Sponsored Ad Break Modal (Free users post-workout)
     adBreakTitle: string;
     adSkipInTemplate: string;
@@ -793,5 +829,42 @@ export interface LanguagePack {
     adAutoCloseHintTemplate: string;
     adHalfTimeTitle: string;
     adHalfTimeAutoCloseHintTemplate: string;
+    // Cloud Pro Recovery ("Already Paid? Restore Pro")
+    proContactLabel: string;
+    proContactPlaceholder: string;
+    proContactHint: string;
+    proContactRequiredError: string;
+    restoreProButton: string;
+    restoreProHeading: string;
+    restoreProSubtitle: string;
+    restoreProAction: string;
+    restoreProLoading: string;
+    restoreProSuccessTemplate: string;
+    restoreProNotFound: string;
+    restoreProExpired: string;
+    restoreProError: string;
+    // Compliance Hub, Guides & Instant AI Help Desk
+    guidesSectionTitle: string;
+    guidesSectionSubtitle: string;
+    guidesReadArticleAction: string;
+    aboutUsLink: string;
+    contactUsLink: string;
+    termsLink: string;
+    medicalDisclaimerLink: string;
+    helpDeskButtonLabel: string;
+    helpDeskTitle: string;
+    helpDeskSubtitle: string;
+    helpDeskContactPlaceholder: string;
+    helpDeskIssuePlaceholder: string;
+    helpDeskUploadScreenshot: string;
+    helpDeskSubmitAction: string;
+    helpDeskRestoreProNow: string;
+    helpDeskAutoRepairAction: string;
+    helpDeskTicketSavedPrefix: string;
+    ownerTicketsHeading: string;
+    ownerTicketsEmpty: string;
+    ownerApproveIssueVipAction: string;
+    ownerTicketApprovedBadge: string;
+    ownerTicketPendingBadge: string;
   };
 }
