@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Check, Copy, Crown, KeyRound, RefreshCw, ShieldCheck, Sparkles, Unlock, X } from 'lucide-react';
+import { useEffect, useState, type FormEvent, type MouseEvent } from 'react';
+import { Check, Copy, Crown, KeyRound, Mail, RefreshCw, RotateCcw, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { LANGUAGE_PACKS } from '../data/translations';
 import {
   BillingCycle,
@@ -12,15 +12,18 @@ import {
 import {
   getDefaultCurrencyForLanguage,
   getProPricing,
-  initiatePayment,
 } from '../utils/payment';
 import {
   activateFriendVipViaApi,
   formatShortDeviceId,
   getOrCreateDeviceId,
   isOwnerMasterCode,
+  normalizeContactInput,
   normalizeVipCode,
+  restoreProPassViaApi,
+  unlinkCurrentDeviceFromVipApi,
 } from '../utils/proSecurity';
+import { loadRegisteredContact, saveRegisteredContact } from '../utils/storage';
 import {
   getSafeCheckoutUrl,
   isDeviceBlocked,
@@ -35,6 +38,9 @@ interface ProSubscriptionModalProps {
   activeTier: SubscriptionTier;
   activeBillingCycle: BillingCycle;
   autoDebit: boolean;
+  registeredContact?: string | null;
+  activatedVipCode?: string | null;
+  expiresAt?: string | null;
   modalContext: SubscriptionModalContext;
   paymentCheckoutUrl?: string;
   onUnlockPro: (
@@ -43,6 +49,8 @@ interface ProSubscriptionModalProps {
     autoDebit?: boolean,
     tier?: PaidPlanTier,
     vipCode?: string | null,
+    registeredContact?: string | null,
+    expiresAt?: string | null,
   ) => void;
   onUpdateBillingCycle: (cycle: BillingCycle) => void;
   onUpdateTier: (tier: PaidPlanTier) => void;
@@ -76,6 +84,9 @@ export function ProSubscriptionModal({
   activeTier,
   activeBillingCycle,
   autoDebit,
+  registeredContact = null,
+  activatedVipCode = null,
+  expiresAt = null,
   modalContext,
   paymentCheckoutUrl = '',
   onUnlockPro,
@@ -95,10 +106,24 @@ export function ProSubscriptionModal({
     getDefaultCurrencyForLanguage(language),
   );
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [isProcessing, setIsProcessing] = useState(false);
+  const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
+  const [proContact, setProContact] = useState<string>(
+    () => registeredContact || loadRegisteredContact() || '',
+  );
+  const [proContactError, setProContactError] = useState<string | null>(null);
+  const [isRestoreOpen, setIsRestoreOpen] = useState(false);
+  const [restoreContact, setRestoreContact] = useState<string>(
+    () => registeredContact || loadRegisteredContact() || '',
+  );
+  const [isRestoring, setIsRestoring] = useState(false);
+  const [restoreFeedback, setRestoreFeedback] = useState<{
+    kind: 'ok' | 'error';
+    text: string;
+  } | null>(null);
   const [vipCode, setVipCode] = useState('');
   const [vipError, setVipError] = useState<string | null>(null);
   const [isActivatingVip, setIsActivatingVip] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
   const [copiedDeviceId, setCopiedDeviceId] = useState(false);
 
   const shortDeviceId = formatShortDeviceId(getOrCreateDeviceId());
@@ -111,13 +136,22 @@ export function ProSubscriptionModal({
     if (isOpen) {
       setSelectedCycle(activeBillingCycle);
       setSelectedTier(getDefaultTierForModal(isPro, activeTier, modalContext));
+      const saved = registeredContact || loadRegisteredContact() || '';
+      if (saved) {
+        setProContact(saved);
+        setRestoreContact(saved);
+      }
     }
-  }, [activeBillingCycle, isPro, activeTier, modalContext, isOpen]);
+  }, [activeBillingCycle, isPro, activeTier, modalContext, registeredContact, isOpen]);
 
   useEffect(() => {
     if (!isOpen) {
       setStatusMessage((prev) => (prev !== null ? null : prev));
-      setIsProcessing((prev) => (prev ? false : prev));
+      setCheckoutNotice(null);
+      setProContactError(null);
+      setIsRestoreOpen(false);
+      setIsRestoring(false);
+      setRestoreFeedback(null);
       setVipCode('');
       setVipError(null);
       setIsActivatingVip(false);
@@ -187,38 +221,38 @@ export function ProSubscriptionModal({
     }
   };
 
-  const handleSubscribe = () => {
-    setIsProcessing(true);
-    setStatusMessage(pack.ui.paymentProcessing);
-    initiatePayment({
-      language,
-      billingCycle: selectedCycle,
-      currencyOverride,
-      tier: selectedTier,
-      brandName: pack.brandName,
-      planDescription: `${tierTitleMap[selectedTier]} (${
-        selectedCycle === 'yearly' ? pack.ui.proYearlyLabel : pack.ui.proMonthlyLabel
-      })`,
-      onSuccess: () => {
-        setIsProcessing(false);
-        onUnlockPro(true, selectedCycle, autoDebit, selectedTier);
-        setStatusMessage(pack.ui.paymentSuccessMsg);
-      },
-      onCancel: () => {
-        setIsProcessing(false);
-        setStatusMessage(null);
-      },
-    });
-  };
-
-  const handleDemoUnlock = () => {
-    onUnlockPro(true, selectedCycle, autoDebit, selectedTier);
-    setStatusMessage(pack.ui.paymentSuccessMsg);
-  };
-
-  const handleCancelSubscription = () => {
-    onUnlockPro(false);
+  const handleSubscribeWithoutLink = () => {
     setStatusMessage(null);
+    setCheckoutNotice(pack.ui.paymentLinkUnavailableMsg);
+  };
+
+  const handleExternalCheckoutClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    const trimmed = proContact.trim();
+    if (trimmed) {
+      const parsedContact = normalizeContactInput(trimmed);
+      if (!parsedContact) {
+        e.preventDefault();
+        setProContactError(pack.ui.proContactRequiredError);
+        return;
+      }
+      saveRegisteredContact(parsedContact.normalized);
+    }
+    setProContactError(null);
+    setCheckoutNotice(null);
+    setStatusMessage(pack.ui.paymentLinkOpenedNotice);
+  };
+
+  const handleCancelSubscription = async () => {
+    if (isCancelling) return;
+    setIsCancelling(true);
+    await unlinkCurrentDeviceFromVipApi(activatedVipCode, registeredContact);
+    setProContact('');
+    setRestoreContact('');
+    setVipCode('');
+    setStatusMessage(null);
+    setCheckoutNotice(null);
+    setIsCancelling(false);
+    onUnlockPro(false);
   };
 
   const handleCopyDeviceId = async () => {
@@ -231,6 +265,61 @@ export function ProSubscriptionModal({
     } catch {
       setCopiedDeviceId(true);
     }
+  };
+
+  const handleRestoreProSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (isRestoring) return;
+    const parsed = normalizeContactInput(restoreContact);
+    if (!parsed) {
+      setRestoreFeedback({
+        kind: 'error',
+        text: pack.ui.proContactRequiredError,
+      });
+      return;
+    }
+    if (isDeviceBlocked(getOrCreateDeviceId(), loadRemoteConfig().blockedDevices)) {
+      setRestoreFeedback({
+        kind: 'error',
+        text: pack.ui.accountRestrictedNotice,
+      });
+      return;
+    }
+
+    setIsRestoring(true);
+    setRestoreFeedback(null);
+    const res = await restoreProPassViaApi(parsed.normalized);
+    setIsRestoring(false);
+
+    if (res.restored) {
+      onUnlockPro(
+        true,
+        res.pass.billingCycle,
+        autoDebit,
+        res.pass.tier,
+        res.pass.vipCode ?? null,
+        res.pass.contactDisplay,
+        res.pass.expiresAt,
+      );
+      setProContact(res.pass.contactDisplay);
+      setRestoreFeedback({
+        kind: 'ok',
+        text: pack.ui.restoreProSuccessTemplate.replace('{contact}', res.pass.contactDisplay),
+      });
+      return;
+    }
+
+    const reasonText =
+      res.reason === 'EXPIRED'
+        ? pack.ui.restoreProExpired
+        : res.reason === 'NETWORK_ERROR'
+          ? pack.ui.restoreProError
+          : pack.ui.restoreProNotFound;
+
+    setRestoreFeedback({
+      kind: 'error',
+      text: reasonText,
+    });
   };
 
   const handleActivateVipCode = async (e: FormEvent) => {
@@ -252,13 +341,21 @@ export function ProSubscriptionModal({
 
     setIsActivatingVip(true);
     setVipError(null);
-    const result = await activateFriendVipViaApi(normalized);
+    const parsedContact = normalizeContactInput(proContact);
+    const result = await activateFriendVipViaApi(normalized, parsedContact?.normalized);
     setIsActivatingVip(false);
 
     if (result.allowed) {
       setVipCode('');
       setVipError(null);
-      onUnlockPro(true, selectedCycle, autoDebit, 'vip_bundle', result.code);
+      onUnlockPro(
+        true,
+        selectedCycle,
+        autoDebit,
+        'vip_bundle',
+        result.code,
+        parsedContact?.normalized ?? registeredContact ?? null,
+      );
       onVipCodeActivated?.(result.code);
       onClose();
       return;
@@ -267,7 +364,9 @@ export function ProSubscriptionModal({
     setVipError(
       result.reason === 'DEVICE_LOCKED'
         ? pack.ui.vipCodeDeviceLockedMsg
-        : pack.ui.vipCodeInvalidMsg,
+        : result.reason === 'NETWORK_ERROR'
+          ? pack.ui.vipCodeVerifyNetworkError
+          : pack.ui.vipCodeInvalidMsg,
     );
   };
 
@@ -362,6 +461,24 @@ export function ProSubscriptionModal({
                 {autoDebit ? pack.ui.proAutoDebitOnStatus : pack.ui.proAutoDebitOffStatus}
               </span>
             </p>
+            {(registeredContact || expiresAt) && (
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/10 pt-2 text-[11px] text-[#CBD5E1]">
+                {registeredContact && (
+                  <span>
+                    <span className="text-[#94A3B8]">Cloud Backup:</span>{' '}
+                    <span className="font-semibold text-[#22D3EE]">{registeredContact}</span>
+                  </span>
+                )}
+                {expiresAt && (
+                  <span>
+                    <span className="text-[#94A3B8]">Valid Till:</span>{' '}
+                    <span className="font-semibold text-emerald-300">
+                      {expiresAt.slice(0, 10)}
+                    </span>
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -601,57 +718,146 @@ export function ProSubscriptionModal({
           </p>
         )}
 
-        {/* Primary & Secondary Actions */}
-        <div className="mt-5 space-y-2.5">
-          {!isSelectedTierAlreadyOwned ? (
-            <>
-              {safeCheckoutUrl ? (
-                <a
-                  href={safeCheckoutUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#C6FF00] px-4 sm:px-5 py-2.5 text-center text-sm font-bold leading-snug text-[#090B0F] hover:bg-[#D5FF3D] cursor-pointer"
-                >
-                  <Crown className="h-4 w-4 shrink-0 text-[#090B0F]" aria-hidden="true" />
-                  <span>
-                    {`${pack.ui.subscribeNow} · ${tierTitleMap[selectedTier]} (${activePricing.amountDisplay})`}
-                  </span>
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleSubscribe}
-                  disabled={isProcessing}
-                  className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#C6FF00] px-4 sm:px-5 py-2.5 text-center text-sm font-bold leading-snug text-[#090B0F] hover:bg-[#D5FF3D] disabled:opacity-60 cursor-pointer"
-                >
-                  <Crown className="h-4 w-4 shrink-0 text-[#090B0F]" aria-hidden="true" />
-                  <span>
-                    {isProcessing
-                      ? pack.ui.paymentProcessing
-                      : `${pack.ui.subscribeNow} · ${tierTitleMap[selectedTier]} (${activePricing.amountDisplay})`}
-                  </span>
-                </button>
-              )}
+        {checkoutNotice && (
+          <p
+            role="alert"
+            className="mt-4 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3.5 py-2.5 text-xs font-medium leading-relaxed text-amber-200"
+          >
+            {checkoutNotice}
+          </p>
+        )}
 
+        {/* Cloud Pro Backup Email / 10-Digit Mobile Field */}
+        {!isSelectedTierAlreadyOwned && (
+          <div className="mt-4 rounded-2xl border border-[#22D3EE]/30 bg-[#090B0F] p-3.5">
+            <label
+              htmlFor="pro-contact-input"
+              className="flex items-center gap-1.5 text-xs font-bold text-[#F2F5F8]"
+            >
+              <Mail className="h-3.5 w-3.5 text-[#22D3EE]" aria-hidden="true" />
+              <span>{pack.ui.proContactLabel}</span>
+            </label>
+            <input
+              id="pro-contact-input"
+              type="text"
+              inputMode="email"
+              value={proContact}
+              onChange={(e) => {
+                setProContact(e.target.value);
+                if (proContactError) setProContactError(null);
+              }}
+              placeholder={pack.ui.proContactPlaceholder}
+              autoComplete="email"
+              className="mt-1.5 min-h-[42px] w-full rounded-xl border border-white/15 bg-[#10141D] px-3 text-xs font-medium text-[#F2F5F8] placeholder:text-[#64748B] focus:border-[#22D3EE] focus:outline-none"
+            />
+            <p className="mt-1.5 text-[11px] leading-snug text-[#94A3B8]">
+              {pack.ui.proContactHint}
+            </p>
+            {proContactError && (
+              <p className="mt-1.5 text-[11px] font-semibold text-red-400" role="alert">
+                {proContactError}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Primary & Secondary Actions */}
+        <div className="mt-4 space-y-2.5">
+          {!isSelectedTierAlreadyOwned ? (
+            safeCheckoutUrl ? (
+              <a
+                href={safeCheckoutUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={handleExternalCheckoutClick}
+                className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#C6FF00] px-4 sm:px-5 py-2.5 text-center text-sm font-bold leading-snug text-[#090B0F] hover:bg-[#D5FF3D] cursor-pointer"
+              >
+                <Crown className="h-4 w-4 shrink-0 text-[#090B0F]" aria-hidden="true" />
+                <span>
+                  {`${pack.ui.subscribeNow} · ${tierTitleMap[selectedTier]} (${activePricing.amountDisplay})`}
+                </span>
+              </a>
+            ) : (
               <button
                 type="button"
-                onClick={handleDemoUnlock}
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-[#131720] px-4 py-2 text-center text-xs font-semibold leading-snug text-[#CBD5E1] hover:bg-[#1B212E] cursor-pointer"
+                onClick={handleSubscribeWithoutLink}
+                className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#C6FF00] px-4 sm:px-5 py-2.5 text-center text-sm font-bold leading-snug text-[#090B0F] hover:bg-[#D5FF3D] cursor-pointer"
               >
-                <Unlock className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+                <Crown className="h-4 w-4 shrink-0 text-[#090B0F]" aria-hidden="true" />
                 <span>
-                  {pack.ui.demoUnlockLabel} · {tierTitleMap[selectedTier]}
+                  {`${pack.ui.subscribeNow} · ${tierTitleMap[selectedTier]} (${activePricing.amountDisplay})`}
                 </span>
               </button>
-            </>
+            )
           ) : (
             <button
               type="button"
-              onClick={handleCancelSubscription}
-              className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2 text-center text-xs font-semibold leading-snug text-red-300 hover:bg-red-500/20 cursor-pointer"
+              onClick={() => void handleCancelSubscription()}
+              disabled={isCancelling}
+              className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2 text-center text-xs font-semibold leading-snug text-red-300 hover:bg-red-500/20 disabled:opacity-60 cursor-pointer"
             >
               <span>{pack.ui.mySubCancelAction}</span>
             </button>
+          )}
+        </div>
+
+        {/* Already Paid? Restore Pro Recovery Panel */}
+        <div className="mt-4 rounded-2xl border border-white/10 bg-[#090B0F] p-3.5">
+          <button
+            type="button"
+            onClick={() => {
+              setIsRestoreOpen((prev) => !prev);
+              setRestoreFeedback(null);
+            }}
+            aria-expanded={isRestoreOpen}
+            className="flex min-h-[38px] w-full items-center justify-between gap-2 text-left text-xs font-bold text-[#22D3EE] hover:text-[#4EE0F6] cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <RotateCcw className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{pack.ui.restoreProButton}</span>
+            </span>
+            <span className="text-[11px] font-semibold text-[#94A3B8]">
+              {isRestoreOpen ? '▲' : '▼'}
+            </span>
+          </button>
+
+          {isRestoreOpen && (
+            <form onSubmit={handleRestoreProSubmit} className="mt-3 space-y-2.5 border-t border-white/10 pt-3">
+              <p className="text-xs font-bold text-[#F2F5F8]">{pack.ui.restoreProHeading}</p>
+              <p className="text-[11px] leading-relaxed text-[#94A3B8]">
+                {pack.ui.restoreProSubtitle}
+              </p>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <input
+                  type="text"
+                  inputMode="email"
+                  value={restoreContact}
+                  onChange={(e) => {
+                    setRestoreContact(e.target.value);
+                    if (restoreFeedback) setRestoreFeedback(null);
+                  }}
+                  placeholder={pack.ui.proContactPlaceholder}
+                  className="min-h-[40px] flex-1 min-w-0 rounded-xl border border-white/15 bg-[#10141D] px-3 text-xs font-medium text-[#F2F5F8] placeholder:text-[#64748B] focus:border-[#22D3EE] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={isRestoring}
+                  className="min-h-[40px] shrink-0 rounded-xl bg-[#22D3EE] px-4 text-xs font-extrabold text-[#090B0F] hover:bg-[#4EE0F6] disabled:opacity-60 cursor-pointer"
+                >
+                  {isRestoring ? pack.ui.restoreProLoading : pack.ui.restoreProAction}
+                </button>
+              </div>
+              {restoreFeedback && (
+                <p
+                  role={restoreFeedback.kind === 'error' ? 'alert' : 'status'}
+                  className={`text-xs font-semibold ${
+                    restoreFeedback.kind === 'error' ? 'text-red-400' : 'text-emerald-300'
+                  }`}
+                >
+                  {restoreFeedback.text}
+                </p>
+              )}
+            </form>
           )}
         </div>
 
