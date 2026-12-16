@@ -4,6 +4,7 @@ import {
   Cloud,
   Copy,
   Crown,
+  LifeBuoy,
   Plus,
   RefreshCw,
   Sparkles,
@@ -13,16 +14,24 @@ import {
   X,
 } from 'lucide-react';
 import { LANGUAGE_PACKS } from '../data/translations';
-import { LanguageCode, RemoteAppConfig, VipFriendEntry } from '../types/workout';
+import {
+  LanguageCode,
+  RemoteAppConfig,
+  SupportTicketRecord,
+  VipFriendEntry,
+} from '../types/workout';
 import {
   addFriendVipEntry,
+  approveSupportTicketFromServer,
   buildWhatsappInviteText,
   fetchOwnerVipListFromServer,
+  fetchSupportTicketsFromServer,
   formatShortDeviceId,
   getActiveVipEntries,
   getVipSyncEndpoint,
   normalizeVipCode,
   removeFriendVipEntry,
+  resolveSupportTicketFromServer,
   syncVipRegistryFromRemote,
 } from '../utils/proSecurity';
 import {
@@ -74,6 +83,10 @@ export function OwnerVipModal({
     kind: 'ok' | 'error';
     text: string;
   } | null>(null);
+  const [tickets, setTickets] = useState<SupportTicketRecord[]>([]);
+  const [isLoadingTickets, setIsLoadingTickets] = useState(false);
+  const [ticketActionId, setTicketActionId] = useState<string | null>(null);
+  const [copiedTicketCode, setCopiedTicketCode] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -89,9 +102,18 @@ export function OwnerVipModal({
     setSettingsFeedback(null);
     setBlockDeviceInput('');
     setBlockFeedback(null);
+    setIsLoadingTickets(true);
     void fetchOwnerVipListFromServer().then((serverEntries) => {
       if (active && serverEntries) {
         setEntries(serverEntries);
+      }
+    });
+    void fetchSupportTicketsFromServer().then((serverTickets) => {
+      if (active) {
+        setIsLoadingTickets(false);
+        if (serverTickets) {
+          setTickets(serverTickets);
+        }
       }
     });
     return () => {
@@ -276,6 +298,49 @@ export function OwnerVipModal({
         kind: 'ok',
         text: pack.ui.ownerDeviceUnblockedSuccess,
       });
+    }
+  };
+
+  const handleApproveTicket = async (ticket: SupportTicketRecord) => {
+    if (ticketActionId) return;
+    setTicketActionId(ticket.id);
+    const res = await approveSupportTicketFromServer(ticket.id);
+    setTicketActionId(null);
+    if (res.ok) {
+      if (res.tickets) {
+        setTickets(res.tickets);
+      } else if (res.ticket) {
+        setTickets((prev) => prev.map((t) => (t.id === ticket.id ? res.ticket! : t)));
+      }
+      void fetchOwnerVipListFromServer().then((serverEntries) => {
+        if (serverEntries) setEntries(serverEntries);
+      });
+    }
+  };
+
+  const handleResolveTicket = async (ticketId: string) => {
+    if (ticketActionId) return;
+    setTicketActionId(ticketId);
+    const updated = await resolveSupportTicketFromServer(ticketId);
+    setTicketActionId(null);
+    if (updated) {
+      setTickets(updated);
+    }
+  };
+
+  const handleCopyTicketVip = async (ticket: SupportTicketRecord) => {
+    if (!ticket.issuedVipCode) return;
+    const text = buildWhatsappInviteText(ticket.contactDisplay || 'VIP Member', ticket.issuedVipCode);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      }
+      setCopiedTicketCode(ticket.id);
+      window.setTimeout(() => {
+        setCopiedTicketCode((prev) => (prev === ticket.id ? null : prev));
+      }, 2200);
+    } catch {
+      setCopiedTicketCode(ticket.id);
     }
   };
 
@@ -794,6 +859,172 @@ export function OwnerVipModal({
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+        </div>
+
+        {/* Support & Payment Verification Tickets */}
+        <div className="mt-5 border-t border-white/10 pt-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#22D3EE]">
+              <LifeBuoy className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>
+                {pack.ui.ownerTicketsHeading} ({tickets.length})
+              </span>
+            </h3>
+            <button
+              type="button"
+              disabled={isLoadingTickets}
+              onClick={() => {
+                setIsLoadingTickets(true);
+                void fetchSupportTicketsFromServer().then((list) => {
+                  setIsLoadingTickets(false);
+                  if (list) setTickets(list);
+                });
+              }}
+              className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-white/15 bg-[#171C26] px-2.5 text-[11px] font-semibold text-[#CBD5E1] hover:text-[#22D3EE] cursor-pointer"
+            >
+              <RefreshCw
+                className={`h-3 w-3 ${isLoadingTickets ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>{pack.ui.ownerSyncNowAction}</span>
+            </button>
+          </div>
+
+          {tickets.length === 0 ? (
+            <p className="mt-2.5 rounded-2xl border border-white/10 bg-[#090B0F] p-4 text-xs text-[#94A3B8]">
+              {pack.ui.ownerTicketsEmpty}
+            </p>
+          ) : (
+            <div className="mt-2.5 space-y-2.5">
+              {tickets.map((ticket) => {
+                const isApproved = ticket.status === 'approved';
+                const isBusy = ticketActionId === ticket.id;
+                return (
+                  <div
+                    key={ticket.id}
+                    className="rounded-2xl border border-white/10 bg-[#090B0F] p-3.5 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <span className="text-xs font-bold text-[#F2F5F8]">
+                          {ticket.contactDisplay ||
+                            formatShortDeviceId(ticket.deviceId) ||
+                            ticket.id}
+                        </span>
+                        <span className="rounded-md border border-white/15 bg-[#171C26] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-[#CBD5E1]">
+                          {ticket.category}
+                        </span>
+                        <span
+                          className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
+                            isApproved
+                              ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-300'
+                              : ticket.status === 'resolved'
+                                ? 'border-cyan-400/35 bg-cyan-500/15 text-cyan-300'
+                                : 'border-amber-400/35 bg-amber-500/15 text-amber-300'
+                          }`}
+                        >
+                          {isApproved
+                            ? pack.ui.ownerTicketApprovedBadge
+                            : ticket.status === 'resolved'
+                              ? 'Resolved'
+                              : pack.ui.ownerTicketPendingBadge}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-[#64748B]">
+                        {ticket.createdAt.slice(0, 10)}
+                      </span>
+                    </div>
+
+                    {ticket.message && (
+                      <p className="text-xs text-[#CBD5E1]">{ticket.message}</p>
+                    )}
+
+                    {(ticket.utrOrTransactionId ||
+                      ticket.paymentAmount ||
+                      ticket.paymentDate ||
+                      ticket.hasScreenshot) && (
+                      <div className="flex flex-wrap gap-2 rounded-xl border border-[#22D3EE]/25 bg-[#10141D] px-2.5 py-2 text-[11px] text-[#CBD5E1]">
+                        {ticket.utrOrTransactionId && (
+                          <span>
+                            <strong className="text-[#22D3EE]">UTR:</strong>{' '}
+                            {ticket.utrOrTransactionId}
+                          </span>
+                        )}
+                        {ticket.paymentAmount && (
+                          <span>
+                            <strong className="text-[#C6FF00]">Amt:</strong> {ticket.paymentAmount}
+                          </span>
+                        )}
+                        {ticket.paymentDate && (
+                          <span>
+                            <strong className="text-[#94A3B8]">Date:</strong> {ticket.paymentDate}
+                          </span>
+                        )}
+                        {ticket.hasScreenshot && (
+                          <span className="text-[#94A3B8]">📷 Receipt attached</span>
+                        )}
+                      </div>
+                    )}
+
+                    {ticket.aiSummary && (
+                      <p className="text-[11px] leading-relaxed text-[#94A3B8]">
+                        AI: {ticket.aiSummary}
+                      </p>
+                    )}
+
+                    {ticket.issuedVipCode && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#C6FF00]/35 bg-[#C6FF00]/10 px-3 py-1.5 text-xs">
+                        <span className="font-mono font-bold text-[#C6FF00]">
+                          VIP: {ticket.issuedVipCode}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyTicketVip(ticket)}
+                          className="inline-flex min-h-[28px] items-center gap-1 rounded-lg bg-[#C6FF00] px-2.5 text-[11px] font-bold text-[#090B0F] cursor-pointer"
+                        >
+                          {copiedTicketCode === ticket.id ? (
+                            <>
+                              <Check className="h-3 w-3" aria-hidden="true" />
+                              <span>{pack.ui.ownerCopiedLabel}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3" aria-hidden="true" />
+                              <span>{pack.ui.ownerCopyWhatsappLink}</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
+
+                    {!isApproved && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleApproveTicket(ticket)}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#C6FF00] px-3 text-[11px] font-extrabold text-[#090B0F] hover:bg-[#D5FF3D] disabled:opacity-60 cursor-pointer"
+                        >
+                          <Crown className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{pack.ui.ownerApproveIssueVipAction}</span>
+                        </button>
+                        {ticket.status !== 'resolved' && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleResolveTicket(ticket.id)}
+                            className="inline-flex min-h-[36px] items-center rounded-xl border border-white/15 bg-[#171C26] px-3 text-[11px] font-semibold text-[#CBD5E1] hover:text-[#F2F5F8] disabled:opacity-60 cursor-pointer"
+                          >
+                            Mark Resolved
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
