@@ -1,5 +1,14 @@
-import { VipFriendEntry } from '../types/workout';
-import { loadSubscriptionState, saveSubscriptionState } from './storage';
+import {
+  CloudProPassRecord,
+  SupportTicketRecord,
+  VipFriendEntry,
+} from '../types/workout';
+import {
+  clearSubscriptionStorage,
+  loadSubscriptionState,
+  saveRegisteredContact,
+  saveSubscriptionState,
+} from './storage';
 
 const PRO_ACTIVATION_PARAM = 'pro_key';
 const VIP_REGISTRY_STORAGE_KEY = 'mhgt_vip_registry';
@@ -240,13 +249,38 @@ export function isValidVipCode(raw: string): boolean {
 
 export type VipActivationResult =
   | { allowed: true; code: string }
-  | { allowed: false; reason: 'DEVICE_LOCKED' | 'INVALID_OR_REVOKED' };
+  | { allowed: false; reason: 'DEVICE_LOCKED' | 'INVALID_OR_REVOKED' | 'NETWORK_ERROR' };
 
-export async function activateFriendVipViaApi(rawCode: string): Promise<VipActivationResult> {
+export function normalizeContactInput(
+  raw: string,
+): { normalized: string; type: 'email' | 'phone' } | null {
+  const trimmed = raw.trim().slice(0, 120);
+  if (!trimmed) return null;
+  if (trimmed.includes('@')) {
+    const email = trimmed.toLowerCase();
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)
+      ? { normalized: email, type: 'email' }
+      : null;
+  }
+  let digits = trimmed.replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+  if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+  return /^\d{10}$/.test(digits) ? { normalized: digits, type: 'phone' } : null;
+}
+
+export async function activateFriendVipViaApi(
+  rawCode: string,
+  rawContact?: string,
+): Promise<VipActivationResult> {
   const rawNormalized = normalizeVipCode(rawCode);
   const code = LEGACY_URL_CODES.has(rawNormalized) ? ACTIVE_VIP_CODES[1] : rawNormalized;
   if (!code || code === OWNER_MASTER_CODE || !/^[A-Z0-9_-]{4,40}$/.test(code)) {
     return { allowed: false, reason: 'INVALID_OR_REVOKED' };
+  }
+
+  const parsedContact = rawContact ? normalizeContactInput(rawContact) : null;
+  if (parsedContact) {
+    saveRegisteredContact(parsedContact.normalized);
   }
 
   const deviceId = getOrCreateDeviceId();
@@ -254,6 +288,7 @@ export async function activateFriendVipViaApi(rawCode: string): Promise<VipActiv
     code,
     deviceId,
     action: 'activate',
+    ...(parsedContact ? { contact: parsedContact.normalized } : {}),
   });
 
   if (serverData && typeof serverData === 'object') {
@@ -288,43 +323,188 @@ export async function activateFriendVipViaApi(rawCode: string): Promise<VipActiv
         tier: 'vip_bundle',
         activatedVipCode: code,
         ownerFreePreview: false,
+        registeredContact: parsedContact?.normalized ?? sub.registeredContact ?? null,
       });
       return { allowed: true, code };
     }
 
-    if (result.allowed === false) {
-      return {
-        allowed: false,
-        reason: result.reason === 'DEVICE_LOCKED' ? 'DEVICE_LOCKED' : 'INVALID_OR_REVOKED',
-      };
-    }
+    return {
+      allowed: false,
+      reason: result.reason === 'DEVICE_LOCKED' ? 'DEVICE_LOCKED' : 'INVALID_OR_REVOKED',
+    };
   }
 
-  // Fallback when /api/vip is unavailable (offline or static preview without API routes)
-  const localEntries = getActiveVipEntries();
-  const localIdx = localEntries.findIndex((e) => e.code === code);
-  if (localIdx === -1) {
-    return { allowed: false, reason: 'INVALID_OR_REVOKED' };
-  }
-  const localEntry = localEntries[localIdx];
-  if (localEntry.lockedDeviceId && localEntry.lockedDeviceId !== deviceId) {
-    return { allowed: false, reason: 'DEVICE_LOCKED' };
-  }
-  saveActiveVipEntries(
-    localEntries.map((entry, idx) =>
-      idx === localIdx ? { ...entry, lockedDeviceId: deviceId } : entry,
-    ),
-  );
+  // Strictly require /api/vip verification; never unlock VIP codes offline from client-side defaults
+  return { allowed: false, reason: 'NETWORK_ERROR' };
+}
 
-  const sub = loadSubscriptionState();
-  saveSubscriptionState({
-    ...sub,
-    isPro: true,
-    tier: 'vip_bundle',
-    activatedVipCode: code,
-    ownerFreePreview: false,
+export type RestoreProResult =
+  | { restored: true; pass: CloudProPassRecord }
+  | { restored: false; reason: 'INVALID_CONTACT' | 'NOT_FOUND' | 'EXPIRED' | 'NETWORK_ERROR' };
+
+export async function restoreProPassViaApi(rawContact: string): Promise<RestoreProResult> {
+  const parsedContact = normalizeContactInput(rawContact);
+  if (!parsedContact) {
+    return { restored: false, reason: 'INVALID_CONTACT' };
+  }
+
+  const deviceId = getOrCreateDeviceId();
+  const data = await postVipApi({
+    action: 'restore_pro',
+    contact: parsedContact.normalized,
+    deviceId,
   });
-  return { allowed: true, code };
+
+  if (!data || typeof data !== 'object') {
+    return { restored: false, reason: 'NETWORK_ERROR' };
+  }
+
+  const payload = data as {
+    restored?: unknown;
+    reason?: unknown;
+    pass?: CloudProPassRecord;
+  };
+
+  if (payload.restored === true && payload.pass) {
+    const pass = payload.pass;
+    saveRegisteredContact(pass.contactDisplay);
+    if (pass.vipCode) {
+      const currentEntries = getActiveVipEntries();
+      const idx = currentEntries.findIndex((e) => e.code === pass.vipCode);
+      if (idx === -1) {
+        saveActiveVipEntries([
+          {
+            id: `vip_restored_${pass.vipCode}`,
+            friendName: pass.contactDisplay,
+            code: pass.vipCode,
+            lockedDeviceId: deviceId,
+            status: 'active',
+            createdAt: new Date().toISOString().slice(0, 10),
+          },
+          ...currentEntries,
+        ]);
+      } else {
+        saveActiveVipEntries(
+          currentEntries.map((e, i) => (i === idx ? { ...e, lockedDeviceId: deviceId } : e)),
+        );
+      }
+    }
+
+    const currentSub = loadSubscriptionState();
+    saveSubscriptionState({
+      ...currentSub,
+      isPro: true,
+      tier: pass.tier,
+      billingCycle: pass.billingCycle,
+      activatedVipCode: pass.vipCode ?? null,
+      ownerFreePreview: false,
+      registeredContact: pass.contactDisplay,
+      expiresAt: pass.expiresAt,
+    });
+    return { restored: true, pass };
+  }
+
+  if (payload.reason === 'EXPIRED') {
+    return { restored: false, reason: 'EXPIRED' };
+  }
+  if (payload.reason === 'INVALID_CONTACT') {
+    return { restored: false, reason: 'INVALID_CONTACT' };
+  }
+  return { restored: false, reason: 'NOT_FOUND' };
+}
+
+export async function unlinkCurrentDeviceFromVipApi(
+  vipCode?: string | null,
+  contact?: string | null,
+): Promise<boolean> {
+  const deviceId = getOrCreateDeviceId();
+  clearSubscriptionStorage();
+  const normalizedCode = vipCode ? normalizeVipCode(vipCode) : '';
+  const data = await postVipApi({
+    action: 'unlink_device',
+    deviceId,
+    ...(normalizedCode ? { code: normalizedCode } : {}),
+    ...(contact ? { contact: contact.trim() } : {}),
+  });
+  return Boolean(data && typeof data === 'object' && (data as { ok?: unknown }).ok === true);
+}
+
+async function postSupportOwnerApi(payload: Record<string, unknown>): Promise<unknown | null> {
+  if (typeof fetch !== 'function') return null;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+  try {
+    const res = await fetch('/api/support', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchSupportTicketsFromServer(): Promise<SupportTicketRecord[] | null> {
+  const data = await postSupportOwnerApi({
+    action: 'list_tickets',
+    ownerCode: OWNER_MASTER_CODE,
+  });
+  if (!data || typeof data !== 'object') return null;
+  const tickets = (data as { tickets?: unknown }).tickets;
+  return Array.isArray(tickets) ? (tickets as SupportTicketRecord[]) : null;
+}
+
+export async function approveSupportTicketFromServer(
+  ticketId: string,
+  customCode?: string,
+): Promise<{
+  ok: boolean;
+  ticket?: SupportTicketRecord;
+  vipEntry?: VipFriendEntry;
+  tickets?: SupportTicketRecord[];
+}> {
+  const data = await postSupportOwnerApi({
+    action: 'approve_ticket',
+    ownerCode: OWNER_MASTER_CODE,
+    ticketId,
+    ...(customCode ? { customCode } : {}),
+  });
+  if (!data || typeof data !== 'object') return { ok: false };
+  const payload = data as {
+    ok?: unknown;
+    ticket?: SupportTicketRecord;
+    vipEntry?: VipFriendEntry;
+    tickets?: SupportTicketRecord[];
+  };
+  if (payload.ok === true) {
+    if (payload.vipEntry) {
+      const existing = getActiveVipEntries();
+      if (!existing.some((e) => e.code === payload.vipEntry?.code)) {
+        saveActiveVipEntries([payload.vipEntry, ...existing]);
+      }
+    }
+    return {
+      ok: true,
+      ticket: payload.ticket,
+      vipEntry: payload.vipEntry,
+      tickets: payload.tickets,
+    };
+  }
+  return { ok: false };
+}
+
+export async function resolveSupportTicketFromServer(
+  ticketId: string,
+): Promise<SupportTicketRecord[] | null> {
+  const data = await postSupportOwnerApi({
+    action: 'resolve_ticket',
+    ownerCode: OWNER_MASTER_CODE,
+    ticketId,
+  });
+  if (!data || typeof data !== 'object') return null;
+  const tickets = (data as { tickets?: unknown }).tickets;
+  return Array.isArray(tickets) ? (tickets as SupportTicketRecord[]) : null;
 }
 
 export async function verifyVipWithServerOnStartup(): Promise<{
