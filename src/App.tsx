@@ -4,9 +4,11 @@ import { AskVoiceCoachModal } from './components/AskVoiceCoachModal';
 import { BadgesModal } from './components/BadgesModal';
 import { BmiToolModal } from './components/BmiToolModal';
 import { BodyAgeModal } from './components/BodyAgeModal';
+import { ComplianceHubModal } from './components/ComplianceHubModal';
 import { CustomizeCoachDrawer } from './components/CustomizeCoachDrawer';
 import { DailyStepsModal } from './components/DailyStepsModal';
 import { ExerciseQueue } from './components/ExerciseQueue';
+import { FitnessGuidesModal } from './components/FitnessGuidesModal';
 import { InjuryFilterBar } from './components/InjuryFilterBar';
 import { JunkBurnExerciseId, JunkFoodBurnModal } from './components/JunkFoodBurnModal';
 import { OwnerVipModal } from './components/OwnerVipModal';
@@ -24,6 +26,8 @@ import { WorkoutCompleteModal } from './components/WorkoutCompleteModal';
 import { WorkoutControls } from './components/WorkoutControls';
 import { WorkoutSummaryCard } from './components/WorkoutSummaryCard';
 import { YogaTimesPanel } from './components/YogaTimesPanel';
+import { CompliancePageId, SUPPORT_CONTACT_EMAIL } from './data/compliancePages';
+import { FITNESS_GUIDES } from './data/fitnessGuides';
 import { getPlanDaySchedule, isPlanDayProLocked, isPlanRestDay } from './data/plans';
 import { EXERCISES, LANGUAGE_PACKS } from './data/translations';
 import { getTodayWeekdayId, getWeeklyDaySchedule } from './data/weeklyRoutine';
@@ -34,6 +38,7 @@ import {
   BillingCycle,
   BmiProfile,
   BodyAgeProfile,
+  CloudProPassRecord,
   CoachCustomization,
   EquipmentCategory,
   ExerciseDefinition,
@@ -59,6 +64,7 @@ import {
   YogaViewMode,
 } from './types/workout';
 import {
+  clearSubscriptionStorage,
   loadBeatTrack,
   loadBmiProfile,
   loadBodyAgeProfile,
@@ -265,7 +271,21 @@ export default function App() {
   const [isSwitchModalOpen, setIsSwitchModalOpen] = useState(false);
   const [isPrivacyModalOpen, setIsPrivacyModalOpen] = useState(false);
   const [privacyModalSection, setPrivacyModalSection] = useState<'privacy' | 'disclaimer' | null>(null);
+  const [isGuidesModalOpen, setIsGuidesModalOpen] = useState(false);
+  const [activeGuideId, setActiveGuideId] = useState<string | null>(null);
+  const [isComplianceOpen, setIsComplianceOpen] = useState(false);
+  const [complianceInitialPage, setComplianceInitialPage] = useState<CompliancePageId>('about');
   const [isSideMenuOpen, setIsSideMenuOpen] = useState(false);
+
+  const openCompliancePage = useCallback((page: CompliancePageId) => {
+    setComplianceInitialPage(page);
+    setIsComplianceOpen(true);
+  }, []);
+
+  const openGuideArticle = useCallback((guideId: string | null = null) => {
+    setActiveGuideId(guideId);
+    setIsGuidesModalOpen(true);
+  }, []);
 
   const scrollToSection = useCallback((sectionId: string) => {
     const el = document.getElementById(sectionId);
@@ -1883,6 +1903,8 @@ export default function App() {
       autoDebit?: boolean,
       tier?: PaidPlanTier,
       vipCode?: string | null,
+      registeredContact?: string | null,
+      expiresAt?: string | null,
     ) => {
       if (unlocked && isDeviceBlocked(currentDeviceId, remoteConfig.blockedDevices)) {
         setSecurityNotice('device_blocked');
@@ -1898,16 +1920,34 @@ export default function App() {
                 : 'gym_pro'))
         : 'free';
 
-      const nextSubscription: SubscriptionState = {
-        isPro: unlocked,
-        tier: resolvedTier,
-        billingCycle: billingCycle ?? subscription.billingCycle,
-        autoDebit: typeof autoDebit === 'boolean' ? autoDebit : subscription.autoDebit,
-        isOwner: Boolean(subscription.isOwner),
-        activatedVipCode: unlocked ? (vipCode ?? null) : null,
-        ownerFreePreview: false,
-      };
-      saveSubscriptionState(nextSubscription);
+      const nextSubscription: SubscriptionState = unlocked
+        ? {
+            isPro: true,
+            tier: resolvedTier,
+            billingCycle: billingCycle ?? subscription.billingCycle,
+            autoDebit: typeof autoDebit === 'boolean' ? autoDebit : subscription.autoDebit,
+            isOwner: Boolean(subscription.isOwner),
+            activatedVipCode: vipCode ?? null,
+            ownerFreePreview: false,
+            registeredContact: registeredContact ?? subscription.registeredContact ?? null,
+            expiresAt: expiresAt ?? subscription.expiresAt ?? null,
+          }
+        : {
+            isPro: false,
+            tier: 'free',
+            billingCycle: billingCycle ?? subscription.billingCycle,
+            autoDebit: typeof autoDebit === 'boolean' ? autoDebit : subscription.autoDebit,
+            isOwner: false,
+            activatedVipCode: null,
+            ownerFreePreview: false,
+            registeredContact: null,
+            expiresAt: null,
+          };
+      if (unlocked) {
+        saveSubscriptionState(nextSubscription);
+      } else {
+        clearSubscriptionStorage();
+      }
       setSubscription(nextSubscription);
       setStreakData(loadStreakData(unlocked));
       if (unlocked) {
@@ -1946,6 +1986,8 @@ export default function App() {
       subscription.billingCycle,
       subscription.autoDebit,
       subscription.isOwner,
+      subscription.registeredContact,
+      subscription.expiresAt,
       proModalContext,
       equipmentCategory,
       selectedPlanId,
@@ -1957,6 +1999,22 @@ export default function App() {
       currentDeviceId,
       remoteConfig.blockedDevices,
     ],
+  );
+
+  const handleCloudProRestored = useCallback(
+    (pass: CloudProPassRecord) => {
+      handleUnlockPro(
+        true,
+        pass.billingCycle,
+        subscription.autoDebit,
+        pass.tier,
+        pass.vipCode ?? null,
+        pass.contactDisplay,
+        pass.expiresAt,
+      );
+      setSecurityNotice('vip_activated');
+    },
+    [handleUnlockPro, subscription.autoDebit],
   );
 
   const handleActivateOwnerMaster = useCallback(() => {
@@ -2495,19 +2553,141 @@ export default function App() {
         </div>
       </main>
 
+      {/* Google AdSense-Ready Content Hub: 12 Fitness & Nutrition Guides + Instant AI Help Desk */}
+      <section
+        id="fitness-guides-section"
+        aria-labelledby="fitness-guides-heading"
+        className="mx-auto w-full max-w-6xl px-4 pb-8 pt-4 sm:px-6"
+      >
+        <div className="rounded-3xl border border-white/10 bg-[#10141D] p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-4">
+            <div className="max-w-2xl">
+              <h2
+                id="fitness-guides-heading"
+                className="font-display text-lg sm:text-xl font-bold text-[#F2F5F8]"
+              >
+                {pack.ui.guidesSectionTitle}
+              </h2>
+              <p className="mt-1 text-xs sm:text-sm leading-relaxed text-[#9CA3AF]">
+                {pack.ui.guidesSectionSubtitle}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => openGuideArticle(null)}
+                className="inline-flex min-h-[38px] items-center rounded-xl border border-[#C6FF00]/40 bg-[#C6FF00]/15 px-3.5 text-xs font-bold text-[#C6FF00] hover:bg-[#C6FF00]/25 cursor-pointer"
+              >
+                {pack.ui.guidesReadArticleAction} (12)
+              </button>
+              <button
+                type="button"
+                onClick={() => openCompliancePage('contact')}
+                className="inline-flex min-h-[38px] items-center rounded-xl border border-[#22D3EE]/40 bg-[#22D3EE]/15 px-3.5 text-xs font-bold text-[#22D3EE] hover:bg-[#22D3EE]/25 cursor-pointer"
+              >
+                {pack.ui.helpDeskButtonLabel}
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {FITNESS_GUIDES.map((guide) => {
+              const guideLang = language === 'hi' ? 'hi' : 'en';
+              const localized = guide[guideLang];
+              return (
+                <button
+                  key={guide.id}
+                  type="button"
+                  onClick={() => openGuideArticle(guide.id)}
+                  className="group flex flex-col justify-between rounded-2xl border border-white/10 bg-[#090B0F] p-4 text-left transition-colors hover:border-[#C6FF00]/50 cursor-pointer"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="rounded-md border border-white/10 bg-[#171C26] px-2 py-0.5 font-bold text-[#C6FF00]">
+                        #{guide.number} · {guide.category}
+                      </span>
+                      <span className="text-[#94A3B8]">{guide.readMinutes} min</span>
+                    </div>
+                    <h3 className="mt-2 font-display text-sm font-bold leading-snug text-[#F2F5F8] group-hover:text-[#C6FF00]">
+                      {localized.title}
+                    </h3>
+                    <p className="mt-1.5 text-xs leading-relaxed text-[#9CA3AF] line-clamp-2">
+                      {localized.summary}
+                    </p>
+                  </div>
+                  <span className="mt-3 text-xs font-bold text-[#22D3EE]">
+                    {pack.ui.guidesReadArticleAction} →
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
       <footer className="border-t border-white/10 bg-[#090B0F]">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-6">
-          <span className="text-xs text-[#94A3B8]">{pack.brandName}</span>
-          <button
-            type="button"
-            onClick={() => {
-              setPrivacyModalSection(null);
-              setIsPrivacyModalOpen(true);
-            }}
-            className="inline-flex min-h-[44px] items-center text-xs font-medium text-[#CBD5E1] underline-offset-4 hover:text-[#C6FF00] hover:underline cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C6FF00]"
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-4 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[#94A3B8]">
+              {pack.brandName} · {SUPPORT_CONTACT_EMAIL}
+            </span>
+            <button
+              type="button"
+              onClick={() => openCompliancePage('contact')}
+              className="inline-flex min-h-[36px] items-center rounded-xl border border-[#22D3EE]/35 bg-[#22D3EE]/10 px-3 text-xs font-bold text-[#22D3EE] hover:bg-[#22D3EE]/20 cursor-pointer"
+            >
+              {pack.ui.helpDeskButtonLabel}
+            </button>
+          </div>
+
+          <nav
+            aria-label="Footer navigation"
+            className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-white/10 pt-2"
           >
-            {pack.ui.privacyPolicyLink}
-          </button>
+            <button
+              type="button"
+              onClick={() => openGuideArticle(null)}
+              className="inline-flex min-h-[38px] items-center text-xs font-medium text-[#CBD5E1] underline-offset-4 hover:text-[#C6FF00] hover:underline cursor-pointer"
+            >
+              {pack.ui.guidesSectionTitle}
+            </button>
+            <button
+              type="button"
+              onClick={() => openCompliancePage('about')}
+              className="inline-flex min-h-[38px] items-center text-xs font-medium text-[#CBD5E1] underline-offset-4 hover:text-[#C6FF00] hover:underline cursor-pointer"
+            >
+              {pack.ui.aboutUsLink}
+            </button>
+            <button
+              type="button"
+              onClick={() => openCompliancePage('contact')}
+              className="inline-flex min-h-[38px] items-center text-xs font-medium text-[#CBD5E1] underline-offset-4 hover:text-[#C6FF00] hover:underline cursor-pointer"
+            >
+              {pack.ui.contactUsLink}
+            </button>
+            <button
+              type="button"
+              onClick={() => openCompliancePage('privacy')}
+              className="inline-flex min-h-[38px] items-center text-xs font-medium text-[#CBD5E1] underline-offset-4 hover:text-[#C6FF00] hover:underline cursor-pointer"
+            >
+              {pack.ui.privacyPolicyLink}
+            </button>
+            <button
+              type="button"
+              onClick={() => openCompliancePage('terms')}
+              className="inline-flex min-h-[38px] items-center text-xs font-medium text-[#CBD5E1] underline-offset-4 hover:text-[#C6FF00] hover:underline cursor-pointer"
+            >
+              {pack.ui.termsLink}
+            </button>
+            <button
+              type="button"
+              onClick={() => openCompliancePage('disclaimer')}
+              className="inline-flex min-h-[38px] items-center text-xs font-medium text-[#CBD5E1] underline-offset-4 hover:text-[#C6FF00] hover:underline cursor-pointer"
+            >
+              {pack.ui.medicalDisclaimerLink}
+            </button>
+          </nav>
         </div>
       </footer>
 
@@ -2603,6 +2783,9 @@ export default function App() {
         activeTier={subscription.tier}
         activeBillingCycle={subscription.billingCycle}
         autoDebit={subscription.autoDebit}
+        registeredContact={subscription.registeredContact ?? null}
+        activatedVipCode={subscription.activatedVipCode ?? null}
+        expiresAt={subscription.expiresAt ?? null}
         modalContext={proModalContext}
         paymentCheckoutUrl={remoteConfig.paymentCheckoutUrl}
         onUnlockPro={handleUnlockPro}
@@ -2646,6 +2829,21 @@ export default function App() {
           setIsPrivacyModalOpen(false);
           setPrivacyModalSection(null);
         }}
+      />
+      <FitnessGuidesModal
+        isOpen={isGuidesModalOpen}
+        language={language}
+        initialGuideId={activeGuideId}
+        onClose={() => setIsGuidesModalOpen(false)}
+      />
+      <ComplianceHubModal
+        isOpen={isComplianceOpen}
+        language={language}
+        initialPage={complianceInitialPage}
+        registeredContact={subscription.registeredContact ?? null}
+        onProRestored={handleCloudProRestored}
+        onOpenGuides={() => openGuideArticle(null)}
+        onClose={() => setIsComplianceOpen(false)}
       />
       <SideNavDrawer
         isOpen={isSideMenuOpen}
