@@ -18,6 +18,7 @@ interface WorkoutControlsProps {
   beatTrack: BeatTrackId;
   isRepBased: boolean;
   overloadLevel?: ProgressiveOverloadLevel;
+  customSetsReps?: { sets: number; reps: number } | null;
   currentSet: number;
   totalSets: number;
   repsCount: number;
@@ -61,6 +62,7 @@ export function WorkoutControls({
   beatTrack,
   isRepBased,
   overloadLevel = 'week1_2',
+  customSetsReps = null,
   currentSet,
   totalSets,
   repsCount,
@@ -83,8 +85,13 @@ export function WorkoutControls({
 }: WorkoutControlsProps) {
   const pack = LANGUAGE_PACKS[language];
   const dynamicSetsRepsLabel = formatSetsRepsLabel(pack.ui, overloadLevel);
+  const activeSetsRepsLabel = customSetsReps
+    ? pack.ui.setsRepsTemplate
+        .replace('{sets}', String(customSetsReps.sets))
+        .replace('{reps}', String(customSetsReps.reps))
+    : dynamicSetsRepsLabel;
   const repsUnitLabel =
-    dynamicSetsRepsLabel.split('×')[1]?.replace(/^\s*\d+\s*/, '').trim() || 'Reps';
+    activeSetsRepsLabel.split('×')[1]?.replace(/^\s*\d+\s*/, '').trim() || 'Reps';
   const trackOptions: { id: BeatTrackId; label: string; bpm: number; calm?: boolean }[] = [
     { id: 'underground_hiphop', label: pack.ui.trackUndergroundHiphop, bpm: 92 },
     { id: 'classic_hiphop', label: pack.ui.trackClassicHiphop, bpm: 96 },
@@ -134,7 +141,7 @@ export function WorkoutControls({
         : phase === 'rest' && nextExerciseName
           ? `${pack.ui.nextUp}: ${nextExerciseName}`
           : showRepsInsteadOfTimer
-            ? `${exerciseTarget} · ${dynamicSetsRepsLabel}`
+            ? `${exerciseTarget} · ${activeSetsRepsLabel}`
             : exerciseTarget;
 
   return (
