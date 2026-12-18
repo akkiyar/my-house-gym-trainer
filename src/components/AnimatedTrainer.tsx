@@ -11,10 +11,12 @@ import {
   WorkoutPhase,
 } from '../types/workout';
 import { isYogaPoseId } from '../data/yogaRoutine';
+import { isWomensYogaPoseId } from '../data/womensRoutine';
+import { isExpressCalmPoseId } from '../data/expressCombos';
 import { SpeechTelemetry } from '../utils/voiceCoach';
 import { getTrackBpm } from '../utils/workoutBeats';
 import { CoachAvatarContext, HairCap } from './CoachHeadOverlay';
-import { FRONT_NATIVE_EXERCISES, OrthogonalTrainerView } from './OrthogonalTrainerView';
+import { FRONT_NATIVE_EXERCISES, OrthogonalTrainerView, WOMENS_POSE_ALIAS } from './OrthogonalTrainerView';
 
 interface AnimatedTrainerProps {
   visualState: TrainerVisualState;
@@ -726,7 +728,7 @@ function HeatNode({
 }
 
 function WorkoutTrainerView({
-  exerciseId,
+  exerciseId: rawExerciseId,
   activeMuscles,
   customization,
   outfitHex,
@@ -738,6 +740,7 @@ function WorkoutTrainerView({
   outfitHex: string;
   t: number;
 }) {
+  const exerciseId = WOMENS_POSE_ALIAS[rawExerciseId] ?? rawExerciseId;
   const has = (m: MuscleGroup) => activeMuscles.includes(m);
   const pulse = 0.85 + 0.15 * Math.sin(t * 5);
   const limbScale = customization.gender === 'female' ? 0.9 : 1;
@@ -2812,6 +2815,682 @@ function WorkoutTrainerView({
     );
   }
 
+  if (exerciseId === 'womens_sumo_squats') {
+    const cycle = (t * 0.68) % 1;
+    const p = (1 - Math.cos(cycle * Math.PI * 2)) / 2;
+    const drop = p * 44;
+    const hipL: Joint = { x: 164, y: 158 + drop };
+    const hipR: Joint = { x: 196, y: 158 + drop };
+    const shoulderL: Joint = { x: 156, y: 102 + drop };
+    const shoulderR: Joint = { x: 204, y: 102 + drop };
+    const head: Joint = { x: 180, y: 74 + drop };
+    const kneeL: Joint = { x: 132 - p * 12, y: 206 + p * 12 };
+    const kneeR: Joint = { x: 228 + p * 12, y: 206 + p * 12 };
+    const footL: Joint = { x: 120, y: 252 };
+    const footR: Joint = { x: 240, y: 252 };
+    const elbowL: Joint = { x: 148, y: 126 + drop };
+    const elbowR: Joint = { x: 212, y: 126 + drop };
+    const handL: Joint = { x: 174, y: 118 + drop };
+    const handR: Joint = { x: 186, y: 118 + drop };
+
+    return (
+      <g>
+        <ellipse cx="180" cy="258" rx="76" ry="9" fill="#090B0F" opacity="0.7" />
+        <path d={`M ${shoulderL.x} ${shoulderL.y} L ${shoulderR.x} ${shoulderR.y} L ${hipR.x} ${hipR.y} L ${hipL.x} ${hipL.y} Z`} fill="#1E293B" stroke="#334155" strokeWidth="2" />
+        <line x1="180" y1={shoulderL.y + 4} x2="180" y2={hipL.y - 4} stroke={outfitHex} strokeWidth="3" strokeLinecap="round" />
+        <HeatNode x={180} y={hipL.y - 4} rx={16} ry={12} active={has('glutes') || has('core')} pulse={pulse} />
+        {drawLimb(hipL, kneeL, 14 * limbScale, '#334155')}
+        {drawLimb(kneeL, footL, 12 * limbScale, '#475569', outfitHex)}
+        {drawLimb(hipR, kneeR, 14 * limbScale, '#334155')}
+        {drawLimb(kneeR, footR, 12 * limbScale, '#475569', outfitHex)}
+        <HeatSegment a={hipL} b={kneeL} width={9.5} active={has('quads')} pulse={pulse} />
+        <HeatSegment a={hipR} b={kneeR} width={9.5} active={has('quads')} pulse={pulse} />
+        {drawLimb(shoulderL, elbowL, 9.5 * limbScale, '#D69E76')}
+        {drawLimb(elbowL, handL, 9 * limbScale, '#D69E76', outfitHex)}
+        {drawLimb(shoulderR, elbowR, 9.5 * limbScale, '#D69E76')}
+        {drawLimb(elbowR, handR, 9 * limbScale, '#D69E76', outfitHex)}
+        <circle cx={head.x} cy={head.y} r="16" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={16} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={0} />
+      </g>
+    );
+  }
+
+  if (exerciseId === 'womens_wall_pushups') {
+    const cycle = (t * 0.7) % 1;
+    const p = (1 - Math.cos(cycle * Math.PI * 2)) / 2;
+    const lean = p * 22;
+    const foot: Joint = { x: 132, y: 252 };
+    const knee: Joint = { x: 146 + lean * 0.35, y: 208 };
+    const hip: Joint = { x: 162 + lean * 0.65, y: 162 + p * 4 };
+    const shoulder: Joint = { x: 188 + lean, y: 108 + p * 6 };
+    const head: Joint = { x: 200 + lean, y: 80 + p * 6 };
+    const hand: Joint = { x: 250, y: 112 };
+    const elbow: Joint = { x: (shoulder.x + hand.x) / 2 - p * 12, y: 118 + p * 10 };
+
+    return (
+      <g>
+        {/* Sturdy wall surface */}
+        <rect x="252" y="42" width="12" height="216" rx="4" fill="#1F2937" stroke="#334155" strokeWidth="1.5" />
+        <ellipse cx="144" cy="258" rx="44" ry="8" fill="#090B0F" opacity="0.7" />
+        {drawLimb(hip, knee, 13 * limbScale, '#334155')}
+        {drawLimb(knee, foot, 11.5 * limbScale, '#475569', outfitHex)}
+        <line x1={hip.x} y1={hip.y} x2={shoulder.x} y2={shoulder.y} stroke="#1E293B" strokeWidth={22 * limbScale} strokeLinecap="round" />
+        <line x1={hip.x + 3} y1={hip.y - 3} x2={shoulder.x + 2} y2={shoulder.y + 3} stroke={outfitHex} strokeWidth="3" strokeLinecap="round" />
+        <HeatNode x={shoulder.x - 4} y={shoulder.y + 8} rx={12} ry={9} active={has('chest')} pulse={pulse} />
+        {drawLimb(shoulder, elbow, 10 * limbScale, '#D69E76')}
+        {drawLimb(elbow, hand, 9.5 * limbScale, '#D69E76', outfitHex)}
+        <HeatSegment a={shoulder} b={elbow} width={8.5} active={has('arms')} pulse={pulse} />
+        <HeatNode x={shoulder.x} y={shoulder.y} rx={8} ry={8} active={has('shoulders')} pulse={pulse} />
+        <circle cx={head.x} cy={head.y} r="15" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={15} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={1} />
+      </g>
+    );
+  }
+
+  if (exerciseId === 'womens_side_leg_raises') {
+    const cycle = (t * 0.78) % 1;
+    const p = (1 - Math.cos(cycle * Math.PI * 2)) / 2;
+    const head: Joint = { x: 96, y: 214 };
+    const shoulder: Joint = { x: 120, y: 228 };
+    const hip: Joint = { x: 184, y: 238 };
+    const bottomFoot: Joint = { x: 268, y: 244 };
+    const topKnee: Joint = { x: 228, y: 234 - p * 34 };
+    const topFoot: Joint = { x: 270, y: 236 - p * 68 };
+    const elbow: Joint = { x: 108, y: 244 };
+    const hand: Joint = { x: 158, y: 244 };
+
+    return (
+      <g>
+        <rect x="58" y="248" width="244" height="8" rx="4" fill="#1A212E" stroke="#2D3748" strokeWidth="1" />
+        <line x1={hip.x} y1={hip.y + 3} x2={bottomFoot.x} y2={bottomFoot.y} stroke="#1E293B" strokeWidth={12 * limbScale} strokeLinecap="round" />
+        <line x1={shoulder.x} y1={shoulder.y} x2={hip.x} y2={hip.y} stroke="#1E293B" strokeWidth={20 * limbScale} strokeLinecap="round" />
+        <line x1={shoulder.x + 2} y1={shoulder.y - 3} x2={hip.x - 4} y2={hip.y - 3} stroke={outfitHex} strokeWidth="3" strokeLinecap="round" />
+        <HeatNode x={hip.x} y={hip.y - 4} rx={14} ry={10} active={has('glutes') || has('core')} pulse={pulse} />
+        {drawLimb(hip, topKnee, 13.5 * limbScale, '#334155')}
+        {drawLimb(topKnee, topFoot, 11.5 * limbScale, '#475569', outfitHex)}
+        <HeatSegment a={hip} b={topKnee} width={9} active={has('quads')} pulse={pulse} />
+        {drawLimb(shoulder, elbow, 9 * limbScale, '#D69E76')}
+        {drawLimb(shoulder, hand, 9 * limbScale, '#D69E76', outfitHex)}
+        <circle cx={head.x} cy={head.y} r="14.5" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={14.5} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={1} />
+      </g>
+    );
+  }
+
+  if (exerciseId === 'womens_tricep_dips') {
+    const cycle = (t * 0.72) % 1;
+    const p = (1 - Math.cos(cycle * Math.PI * 2)) / 2;
+    const drop = p * 32;
+    const hip: Joint = { x: 174, y: 186 + drop };
+    const shoulder: Joint = { x: 168, y: 128 + drop };
+    const head: Joint = { x: 170, y: 98 + drop };
+    const knee: Joint = { x: 222, y: 194 + drop * 0.35 };
+    const foot: Joint = { x: 244, y: 252 };
+    const hand: Joint = { x: 148, y: 178 };
+    const elbow: Joint = { x: 144 - p * 10, y: 152 + drop * 0.65 };
+
+    return (
+      <g>
+        {/* Sturdy chair behind trainer */}
+        <rect x="86" y="178" width="70" height="10" rx="4" fill="#1F2937" stroke="#334155" strokeWidth="1.5" />
+        <rect x="92" y="188" width="10" height="68" rx="3" fill="#1A212E" />
+        <rect x="142" y="188" width="10" height="68" rx="3" fill="#1A212E" />
+        <rect x="86" y="122" width="10" height="60" rx="3" fill="#1F2937" />
+        <ellipse cx="194" cy="258" rx="74" ry="8" fill="#090B0F" opacity="0.7" />
+        {drawLimb(hip, knee, 14 * limbScale, '#334155')}
+        {drawLimb(knee, foot, 12 * limbScale, '#475569', outfitHex)}
+        <line x1={hip.x} y1={hip.y} x2={shoulder.x} y2={shoulder.y} stroke="#1E293B" strokeWidth={22 * limbScale} strokeLinecap="round" />
+        <line x1={hip.x + 2} y1={hip.y - 4} x2={shoulder.x + 2} y2={shoulder.y + 4} stroke={outfitHex} strokeWidth="3" strokeLinecap="round" />
+        {drawLimb(shoulder, elbow, 10 * limbScale, '#D69E76')}
+        {drawLimb(elbow, hand, 9.5 * limbScale, '#D69E76', outfitHex)}
+        <HeatSegment a={shoulder} b={elbow} width={9} active={has('arms')} pulse={pulse} />
+        <HeatNode x={shoulder.x} y={shoulder.y} rx={9} ry={9} active={has('shoulders') || has('chest')} pulse={pulse} />
+        <circle cx={head.x} cy={head.y} r="15" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={15} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={1} />
+      </g>
+    );
+  }
+
+  if (exerciseId === 'womens_standing_oblique_crunches') {
+    const s = Math.sin(t * 1.45 * Math.PI * 2);
+    const lCrunch = Math.max(0, s);
+    const rCrunch = Math.max(0, -s);
+    const tilt = (rCrunch - lCrunch) * 12;
+
+    const hipL: Joint = { x: 168, y: 158 };
+    const hipR: Joint = { x: 192, y: 158 };
+    const shoulderL: Joint = { x: 158 + tilt * 0.6, y: 102 + lCrunch * 10 };
+    const shoulderR: Joint = { x: 202 + tilt * 0.6, y: 102 + rCrunch * 10 };
+    const head: Joint = { x: 180 + tilt * 0.7, y: 74 + (lCrunch + rCrunch) * 6 };
+
+    const kneeL: Joint = { x: 164 - lCrunch * 26, y: 205 - lCrunch * 58 };
+    const footL: Joint = { x: 164 - lCrunch * 18, y: 252 - lCrunch * 64 };
+    const kneeR: Joint = { x: 196 + rCrunch * 26, y: 205 - rCrunch * 58 };
+    const footR: Joint = { x: 196 + rCrunch * 18, y: 252 - rCrunch * 64 };
+
+    const elbowL: Joint = { x: 140 - lCrunch * 4, y: 84 + lCrunch * 34 };
+    const handL: Joint = { x: head.x - 12, y: head.y - 2 };
+    const elbowR: Joint = { x: 220 + rCrunch * 4, y: 84 + rCrunch * 34 };
+    const handR: Joint = { x: head.x + 12, y: head.y - 2 };
+
+    return (
+      <g>
+        <ellipse cx="180" cy="258" rx="56" ry="8" fill="#090B0F" opacity="0.7" />
+        <path d={`M ${shoulderL.x} ${shoulderL.y} L ${shoulderR.x} ${shoulderR.y} L ${hipR.x} ${hipR.y} L ${hipL.x} ${hipL.y} Z`} fill="#1E293B" stroke="#334155" strokeWidth="2" />
+        <line x1="180" y1={106} x2="180" y2={154} stroke={outfitHex} strokeWidth="3" strokeLinecap="round" />
+        <HeatNode x={165} y={136} rx={10} ry={15} active={has('core')} pulse={pulse} />
+        <HeatNode x={195} y={136} rx={10} ry={15} active={has('core')} pulse={pulse} />
+        {drawLimb(hipL, kneeL, 14 * limbScale, '#334155')}
+        {drawLimb(kneeL, footL, 12 * limbScale, '#475569', outfitHex)}
+        {drawLimb(hipR, kneeR, 14 * limbScale, '#334155')}
+        {drawLimb(kneeR, footR, 12 * limbScale, '#475569', outfitHex)}
+        <HeatSegment a={hipL} b={kneeL} width={8.5} active={has('quads')} pulse={pulse} />
+        <HeatSegment a={hipR} b={kneeR} width={8.5} active={has('quads')} pulse={pulse} />
+        {drawLimb(shoulderL, elbowL, 9.5 * limbScale, '#D69E76')}
+        {drawLimb(elbowL, handL, 9 * limbScale, '#D69E76', outfitHex)}
+        {drawLimb(shoulderR, elbowR, 9.5 * limbScale, '#D69E76')}
+        {drawLimb(elbowR, handR, 9 * limbScale, '#D69E76', outfitHex)}
+        <circle cx={head.x} cy={head.y} r="16" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={16} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={0} />
+      </g>
+    );
+  }
+
+  if (exerciseId === 'womens_dead_bug') {
+    const s = Math.sin(t * 2.1);
+    const extA = Math.max(0, s);
+    const extB = Math.max(0, -s);
+    const head: Joint = { x: 96, y: 234 };
+    const shoulder: Joint = { x: 126, y: 238 };
+    const hip: Joint = { x: 190, y: 240 };
+
+    const kneeFront: Joint = { x: 194 + extA * 38, y: 192 + extA * 34 };
+    const footFront: Joint = { x: 232 + extA * 44, y: 192 + extA * 40 };
+    const kneeBack: Joint = { x: 194 + extB * 38, y: 192 + extB * 34 };
+    const footBack: Joint = { x: 232 + extB * 44, y: 192 + extB * 40 };
+
+    const handFront: Joint = { x: 128 - extB * 44, y: 184 + extB * 44 };
+    const handBack: Joint = { x: 128 - extA * 44, y: 184 + extA * 44 };
+
+    return (
+      <g>
+        <rect x="58" y="248" width="244" height="8" rx="4" fill="#1A212E" stroke="#2D3748" strokeWidth="1" />
+        {drawLimb(hip, kneeBack, 13 * limbScale, '#1E293B')}
+        {drawLimb(kneeBack, footBack, 11 * limbScale, '#334155', '#94A3B8')}
+        {drawLimb(shoulder, handBack, 9 * limbScale, '#B57F58')}
+        <line x1={shoulder.x} y1={shoulder.y} x2={hip.x} y2={hip.y} stroke="#1E293B" strokeWidth={22 * limbScale} strokeLinecap="round" />
+        <line x1={shoulder.x + 2} y1={shoulder.y - 3} x2={hip.x - 4} y2={hip.y - 3} stroke={outfitHex} strokeWidth="3" strokeLinecap="round" />
+        <HeatNode x={(shoulder.x + hip.x) / 2} y={232} rx={18} ry={10} active={has('core')} pulse={pulse} />
+        {drawLimb(hip, kneeFront, 14 * limbScale, '#334155')}
+        {drawLimb(kneeFront, footFront, 12 * limbScale, '#475569', outfitHex)}
+        <HeatSegment a={hip} b={kneeFront} width={8.5} active={has('quads')} pulse={pulse} />
+        {drawLimb(shoulder, handFront, 9.5 * limbScale, '#D69E76', outfitHex)}
+        <circle cx={head.x} cy={head.y} r="14.5" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={14.5} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={-1} />
+      </g>
+    );
+  }
+
+  if (exerciseId === 'womens_heel_touches') {
+    const side = Math.sin(t * 1.5 * Math.PI * 2);
+    const shoulderL: Joint = { x: 148 + side * 14, y: 174 + Math.max(0, -side) * 10 };
+    const shoulderR: Joint = { x: 212 + side * 14, y: 174 + Math.max(0, side) * 10 };
+    const head: Joint = { x: 180 + side * 10, y: 148 };
+    const hipL: Joint = { x: 162, y: 220 };
+    const hipR: Joint = { x: 198, y: 220 };
+    const kneeL: Joint = { x: 146, y: 188 };
+    const footL: Joint = { x: 144, y: 244 };
+    const kneeR: Joint = { x: 214, y: 188 };
+    const footR: Joint = { x: 216, y: 244 };
+    const handL: Joint = { x: 136 + side * 16, y: 222 + Math.max(0, -side) * 16 };
+    const handR: Joint = { x: 224 + side * 16, y: 222 + Math.max(0, side) * 16 };
+
+    return (
+      <g>
+        <rect x="64" y="248" width="232" height="8" rx="4" fill="#1A212E" stroke="#2D3748" strokeWidth="1" />
+        <path d={`M ${shoulderL.x} ${shoulderL.y} L ${shoulderR.x} ${shoulderR.y} L ${hipR.x} ${hipR.y} L ${hipL.x} ${hipL.y} Z`} fill="#1E293B" stroke="#334155" strokeWidth="2" />
+        <line x1={180 + side * 6} y1={shoulderL.y + 4} x2="180" y2={hipL.y - 4} stroke={outfitHex} strokeWidth="3" strokeLinecap="round" />
+        <HeatNode x={165} y={196} rx={10} ry={14} active={has('core')} pulse={pulse} />
+        <HeatNode x={195} y={196} rx={10} ry={14} active={has('core')} pulse={pulse} />
+        {drawLimb(hipL, kneeL, 14 * limbScale, '#334155')}
+        {drawLimb(kneeL, footL, 12 * limbScale, '#475569', outfitHex)}
+        {drawLimb(hipR, kneeR, 14 * limbScale, '#334155')}
+        {drawLimb(kneeR, footR, 12 * limbScale, '#475569', outfitHex)}
+        {drawLimb(shoulderL, handL, 9.5 * limbScale, '#D69E76', outfitHex)}
+        {drawLimb(shoulderR, handR, 9.5 * limbScale, '#D69E76', outfitHex)}
+        <circle cx={head.x} cy={head.y} r="15" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={15} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={0} />
+      </g>
+    );
+  }
+
+  if (exerciseId === 'womens_pelvic_tilts') {
+    const cycle = (t * 0.65) % 1;
+    const p = (1 - Math.cos(cycle * Math.PI * 2)) / 2;
+    const head: Joint = { x: 88, y: 234 };
+    const shoulder: Joint = { x: 118, y: 239 };
+    const midSpine: Joint = { x: 152, y: 234 + p * 6 };
+    const hip: Joint = { x: 184, y: 239 - p * 10 };
+    const knee: Joint = { x: 228, y: 192 };
+    const foot: Joint = { x: 252, y: 246 };
+    const hand: Joint = { x: 168, y: 245 };
+
+    return (
+      <g>
+        <rect x="58" y="248" width="244" height="8" rx="4" fill="#1A212E" stroke="#2D3748" strokeWidth="1" />
+        <path
+          d={`M ${shoulder.x} ${shoulder.y} Q ${midSpine.x} ${midSpine.y} ${hip.x} ${hip.y}`}
+          fill="none"
+          stroke="#1E293B"
+          strokeWidth={22 * limbScale}
+          strokeLinecap="round"
+        />
+        <path
+          d={`M ${shoulder.x + 2} ${shoulder.y - 3} Q ${midSpine.x} ${midSpine.y - 3} ${hip.x - 2} ${hip.y - 3}`}
+          fill="none"
+          stroke={outfitHex}
+          strokeWidth="3"
+          strokeLinecap="round"
+        />
+        <HeatNode x={hip.x - 8} y={hip.y - 4} rx={15} ry={10} active={has('core') || has('glutes') || has('back')} pulse={pulse} />
+        {drawLimb(hip, knee, 14 * limbScale, '#334155')}
+        {drawLimb(knee, foot, 12 * limbScale, '#475569', outfitHex)}
+        {drawLimb(shoulder, hand, 9 * limbScale, '#D69E76', outfitHex)}
+        <circle cx={head.x} cy={head.y} r="14.5" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={14.5} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={-1} />
+      </g>
+    );
+  }
+
+  if (exerciseId === 'womens_butterfly_pose') {
+    const flutter = (1 - Math.cos(t * 2.4)) / 2;
+    const shoulderL: Joint = { x: 158, y: 164 };
+    const shoulderR: Joint = { x: 202, y: 164 };
+    const hipL: Joint = { x: 162, y: 224 };
+    const hipR: Joint = { x: 198, y: 224 };
+    const head: Joint = { x: 180, y: 134 };
+
+    const kneeL: Joint = { x: 120, y: 230 + flutter * 11 };
+    const kneeR: Joint = { x: 240, y: 230 + flutter * 11 };
+    const footCenter: Joint = { x: 180, y: 244 };
+    const elbowL: Joint = { x: 148, y: 200 };
+    const elbowR: Joint = { x: 212, y: 200 };
+    const handL: Joint = { x: 173, y: 240 };
+    const handR: Joint = { x: 187, y: 240 };
+
+    return (
+      <g>
+        <circle cx="180" cy="196" r={38 + flutter * 16} fill="#22D3EE" opacity={0.14 - flutter * 0.04} />
+        <rect x="68" y="248" width="224" height="8" rx="4" fill="#1A212E" stroke="#2D3748" strokeWidth="1" />
+        <path d={`M ${shoulderL.x} ${shoulderL.y} L ${shoulderR.x} ${shoulderR.y} L ${hipR.x} ${hipR.y} L ${hipL.x} ${hipL.y} Z`} fill="#1E293B" stroke="#334155" strokeWidth="2" />
+        <line x1="180" y1={shoulderL.y + 4} x2="180" y2={hipL.y - 4} stroke={outfitHex} strokeWidth="3" strokeLinecap="round" />
+        <HeatNode x={180} y={224} rx={18} ry={10} active={has('glutes') || has('core')} pulse={pulse} />
+        {drawLimb(hipL, kneeL, 14 * limbScale, '#334155')}
+        {drawLimb(kneeL, footCenter, 12 * limbScale, '#475569', outfitHex)}
+        {drawLimb(hipR, kneeR, 14 * limbScale, '#334155')}
+        {drawLimb(kneeR, footCenter, 12 * limbScale, '#475569', outfitHex)}
+        <HeatSegment a={hipL} b={kneeL} width={8.5} active={has('quads')} pulse={pulse} />
+        <HeatSegment a={hipR} b={kneeR} width={8.5} active={has('quads')} pulse={pulse} />
+        {drawLimb(shoulderL, elbowL, 9.5 * limbScale, '#D69E76')}
+        {drawLimb(elbowL, handL, 9 * limbScale, '#D69E76', outfitHex)}
+        {drawLimb(shoulderR, elbowR, 9.5 * limbScale, '#D69E76')}
+        {drawLimb(elbowR, handR, 9 * limbScale, '#D69E76', outfitHex)}
+        <circle cx={head.x} cy={head.y} r="15" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={15} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={0} />
+      </g>
+    );
+  }
+
+  if (exerciseId === 'womens_legs_up_wall') {
+    const breathe = (1 - Math.cos(t * 1.1)) / 2;
+    const head: Joint = { x: 112, y: 234 - breathe * 1.5 };
+    const shoulder: Joint = { x: 142, y: 238 - breathe * 2 };
+    const hip: Joint = { x: 214, y: 238 };
+    const knee: Joint = { x: 222, y: 158 };
+    const foot: Joint = { x: 224, y: 84 };
+    const hand: Joint = { x: 178, y: 226 - breathe * 3 };
+
+    return (
+      <g>
+        <circle cx="180" cy="176" r={36 + breathe * 18} fill="#22D3EE" opacity={0.14 - breathe * 0.05} />
+        {/* Restorative wall */}
+        <rect x="234" y="56" width="12" height="196" rx="4" fill="#1F2937" stroke="#334155" strokeWidth="1.5" />
+        <rect x="58" y="248" width="204" height="8" rx="4" fill="#1A212E" stroke="#2D3748" strokeWidth="1" />
+        <line x1={shoulder.x} y1={shoulder.y} x2={hip.x} y2={hip.y} stroke="#1E293B" strokeWidth={22 * limbScale} strokeLinecap="round" />
+        <line x1={shoulder.x + 2} y1={shoulder.y - 3} x2={hip.x - 4} y2={hip.y - 3} stroke={outfitHex} strokeWidth="3" strokeLinecap="round" />
+        <HeatNode x={hip.x} y={hip.y - 4} rx={12} ry={10} active={has('glutes') || has('back')} pulse={pulse} />
+        {drawLimb(hip, knee, 14 * limbScale, '#334155')}
+        {drawLimb(knee, foot, 12 * limbScale, '#475569', outfitHex)}
+        <HeatSegment a={knee} b={foot} width={8} active={has('calves')} pulse={pulse} />
+        {drawLimb(shoulder, hand, 9 * limbScale, '#D69E76', outfitHex)}
+        <circle cx={head.x} cy={head.y} r="14.5" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={14.5} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={-1} />
+      </g>
+    );
+  }
+
+  // 30-Min Express Combos: 11 dedicated SVG postures + heatmaps
+  if (exerciseId === 'express_wide_pushups') {
+    const cycle = (t * 0.72) % 1;
+    const p = (1 - Math.cos(cycle * Math.PI * 2)) / 2;
+    const foot: Joint = { x: 86, y: 246 };
+    const hip: Joint = { x: 166 + p * 2, y: 215 + p * 21 };
+    const shoulder: Joint = { x: 244 + p * 4, y: 186 + p * 38 };
+    const head: Joint = { x: 268 + p * 5, y: 173 + p * 40 };
+    const hand: Joint = { x: 256, y: 247 };
+    const elbow: Joint = { x: 246 - p * 26, y: 216 + p * 8 };
+    const knee: Joint = { x: (foot.x + hip.x) / 2, y: (foot.y + hip.y) / 2 };
+
+    return (
+      <g>
+        <rect x="64" y="250" width="232" height="8" rx="4" fill="#1A212E" stroke="#2D3748" strokeWidth="1" />
+        {drawLimb(hip, knee, 13 * limbScale, '#334155')}
+        {drawLimb(knee, foot, 11 * limbScale, '#334155', outfitHex)}
+        <line x1={hip.x} y1={hip.y} x2={shoulder.x} y2={shoulder.y} stroke="#1E293B" strokeWidth={22 * limbScale} strokeLinecap="round" />
+        <line x1={hip.x + 8} y1={hip.y - 3} x2={shoulder.x - 4} y2={shoulder.y + 3} stroke={outfitHex} strokeWidth="3" strokeLinecap="round" />
+        <HeatNode x={shoulder.x - 10} y={shoulder.y + 6} rx={14} ry={9} active={has('chest')} pulse={pulse} />
+        <HeatSegment a={shoulder} b={hip} width={11} active={has('core')} pulse={pulse} />
+        {drawLimb(shoulder, elbow, 11 * limbScale, '#D69E76')}
+        {drawLimb(elbow, hand, 10 * limbScale, '#D69E76', outfitHex)}
+        <HeatSegment a={shoulder} b={elbow} width={8.5} active={has('arms')} pulse={pulse} />
+        <HeatNode x={shoulder.x} y={shoulder.y} rx={8} ry={8} active={has('shoulders')} pulse={pulse} />
+        <circle cx={head.x} cy={head.y} r="15" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={15} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={1} />
+      </g>
+    );
+  }
+
+  if (exerciseId === 'express_pike_pushups') {
+    const cycle = (t * 0.65) % 1;
+    const p = (1 - Math.cos(cycle * Math.PI * 2)) / 2;
+    const foot: Joint = { x: 96, y: 247 };
+    const knee: Joint = { x: 132, y: 186 };
+    const hip: Joint = { x: 168, y: 120 + p * 8 };
+    const shoulder: Joint = { x: 224 + p * 6, y: 174 + p * 26 };
+    const head: Joint = { x: 244 + p * 8, y: 198 + p * 28 };
+    const hand: Joint = { x: 248, y: 247 };
+    const elbow: Joint = { x: 228 - p * 14, y: 212 + p * 14 };
+
+    return (
+      <g>
+        <rect x="64" y="250" width="232" height="8" rx="4" fill="#1A212E" stroke="#2D3748" strokeWidth="1" />
+        {drawLimb(hip, knee, 13 * limbScale, '#334155')}
+        {drawLimb(knee, foot, 11.5 * limbScale, '#475569', outfitHex)}
+        <line x1={hip.x} y1={hip.y} x2={shoulder.x} y2={shoulder.y} stroke="#1E293B" strokeWidth={22 * limbScale} strokeLinecap="round" />
+        <line x1={hip.x + 4} y1={hip.y + 4} x2={shoulder.x - 4} y2={shoulder.y - 2} stroke={outfitHex} strokeWidth="3" strokeLinecap="round" />
+        <HeatNode x={shoulder.x} y={shoulder.y} rx={10} ry={10} active={has('shoulders') || has('chest')} pulse={pulse} />
+        {drawLimb(shoulder, elbow, 10.5 * limbScale, '#D69E76')}
+        {drawLimb(elbow, hand, 9.5 * limbScale, '#D69E76', outfitHex)}
+        <HeatSegment a={shoulder} b={elbow} width={8.5} active={has('arms')} pulse={pulse} />
+        <circle cx={head.x} cy={head.y} r="14.5" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={14.5} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={1} />
+      </g>
+    );
+  }
+
+  if (exerciseId === 'express_shoulder_taps') {
+    const tap = Math.sin(t * 1.4 * Math.PI * 2);
+    const liftArm = Math.max(0, Math.abs(tap));
+    const foot: Joint = { x: 86, y: 247 };
+    const knee: Joint = { x: 126, y: 231 };
+    const hip: Joint = { x: 166, y: 215 };
+    const shoulder: Joint = { x: 242, y: 186 };
+    const head: Joint = { x: 268, y: 173 };
+    const plantedHand: Joint = { x: 248, y: 247 };
+    const tapHand: Joint = { x: 248 - liftArm * 12, y: 247 - liftArm * 56 };
+
+    return (
+      <g>
+        <rect x="64" y="250" width="232" height="8" rx="4" fill="#1A212E" stroke="#2D3748" strokeWidth="1" />
+        {drawLimb(hip, knee, 13 * limbScale, '#334155')}
+        {drawLimb(knee, foot, 11.5 * limbScale, '#475569', outfitHex)}
+        <line x1={hip.x} y1={hip.y} x2={shoulder.x} y2={shoulder.y} stroke="#1E293B" strokeWidth={22 * limbScale} strokeLinecap="round" />
+        <line x1={hip.x + 6} y1={hip.y - 3} x2={shoulder.x - 4} y2={shoulder.y + 3} stroke={outfitHex} strokeWidth="3" strokeLinecap="round" />
+        <HeatSegment a={hip} b={shoulder} width={13} active={has('core')} pulse={pulse} />
+        {drawLimb(shoulder, plantedHand, 10 * limbScale, '#C98D66', '#94A3B8')}
+        {drawLimb(shoulder, tapHand, 10 * limbScale, '#D69E76', outfitHex)}
+        <HeatNode x={shoulder.x} y={shoulder.y} rx={9} ry={9} active={has('shoulders') || has('arms')} pulse={pulse} />
+        <circle cx={head.x} cy={head.y} r="15" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={15} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={1} />
+      </g>
+    );
+  }
+
+  if (exerciseId === 'express_plank_jacks') {
+    const jack = (1 - Math.cos(((t * 1.8) % 1) * Math.PI * 2)) / 2;
+    const hopY = -Math.sin(jack * Math.PI) * 10;
+    const footA: Joint = { x: 88 - jack * 10, y: 247 + hopY };
+    const footB: Joint = { x: 96 + jack * 14, y: 244 + hopY };
+    const hip: Joint = { x: 168, y: 214 + hopY * 0.4 };
+    const shoulder: Joint = { x: 242, y: 186 };
+    const head: Joint = { x: 268, y: 173 };
+    const hand: Joint = { x: 248, y: 247 };
+
+    return (
+      <g>
+        <rect x="64" y="250" width="232" height="8" rx="4" fill="#1A212E" stroke="#2D3748" strokeWidth="1" />
+        {drawLimb(hip, footA, 12.5 * limbScale, '#1E293B', '#94A3B8')}
+        {drawLimb(hip, footB, 13 * limbScale, '#334155', outfitHex)}
+        <line x1={hip.x} y1={hip.y} x2={shoulder.x} y2={shoulder.y} stroke="#1E293B" strokeWidth={22 * limbScale} strokeLinecap="round" />
+        <line x1={hip.x + 6} y1={hip.y - 3} x2={shoulder.x - 4} y2={shoulder.y + 3} stroke={outfitHex} strokeWidth="3" strokeLinecap="round" />
+        <HeatSegment a={hip} b={shoulder} width={13} active={has('core')} pulse={pulse} />
+        <HeatSegment a={hip} b={footB} width={7} active={has('calves')} pulse={pulse} />
+        {drawLimb(shoulder, hand, 10.5 * limbScale, '#D69E76', outfitHex)}
+        <HeatNode x={shoulder.x} y={shoulder.y} rx={9} ry={9} active={has('shoulders')} pulse={pulse} />
+        <circle cx={head.x} cy={head.y} r="15" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={15} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={1} />
+      </g>
+    );
+  }
+
+  if (exerciseId === 'express_flutter_kicks') {
+    const k = Math.sin(t * 6.5);
+    const lLift = Math.max(0, k) * 26;
+    const rLift = Math.max(0, -k) * 26;
+    const head: Joint = { x: 84, y: 226 };
+    const shoulder: Joint = { x: 114, y: 236 };
+    const hip: Joint = { x: 178, y: 240 };
+    const footL: Joint = { x: 268, y: 234 - lLift };
+    const footR: Joint = { x: 268, y: 234 - rLift };
+    const hand: Joint = { x: 174, y: 246 };
+
+    return (
+      <g>
+        <rect x="58" y="248" width="244" height="8" rx="4" fill="#1A212E" stroke="#2D3748" strokeWidth="1" />
+        {drawLimb(hip, footL, 12.5 * limbScale, '#1E293B', '#94A3B8')}
+        {drawLimb(hip, footR, 13 * limbScale, '#334155', outfitHex)}
+        <HeatSegment a={hip} b={footR} width={8.5} active={has('quads')} pulse={pulse} />
+        <line x1={shoulder.x} y1={shoulder.y} x2={hip.x} y2={hip.y} stroke="#1E293B" strokeWidth={22 * limbScale} strokeLinecap="round" />
+        <line x1={shoulder.x + 2} y1={shoulder.y - 3} x2={hip.x - 4} y2={hip.y - 3} stroke={outfitHex} strokeWidth="3" strokeLinecap="round" />
+        <HeatNode x={(shoulder.x + hip.x) / 2} y={233} rx={18} ry={10} active={has('core')} pulse={pulse} />
+        {drawLimb(shoulder, hand, 9 * limbScale, '#D69E76', outfitHex)}
+        <circle cx={head.x} cy={head.y} r="14.5" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={14.5} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={-1} />
+      </g>
+    );
+  }
+
+  if (exerciseId === 'express_superman_hold') {
+    const cycle = (t * 0.55) % 1;
+    const p = (1 - Math.cos(cycle * Math.PI * 2)) / 2;
+    const lift = 6 + p * 18;
+    const hip: Joint = { x: 168, y: 242 };
+    const shoulder: Joint = { x: 222, y: 236 - lift };
+    const head: Joint = { x: 248, y: 222 - lift * 1.15 };
+    const hand: Joint = { x: 286, y: 214 - lift * 1.35 };
+    const knee: Joint = { x: 120, y: 238 - lift * 0.6 };
+    const foot: Joint = { x: 76, y: 228 - lift * 1.15 };
+
+    return (
+      <g>
+        <rect x="58" y="248" width="244" height="8" rx="4" fill="#1A212E" stroke="#2D3748" strokeWidth="1" />
+        {drawLimb(hip, knee, 13.5 * limbScale, '#334155')}
+        {drawLimb(knee, foot, 11.5 * limbScale, '#475569', outfitHex)}
+        <path
+          d={`M ${hip.x} ${hip.y} Q 196 244 ${shoulder.x} ${shoulder.y}`}
+          fill="none"
+          stroke="#1E293B"
+          strokeWidth={21 * limbScale}
+          strokeLinecap="round"
+        />
+        <HeatNode x={190} y={232 - lift * 0.4} rx={20} ry={10} active={has('back') || has('glutes')} pulse={pulse} />
+        {drawLimb(shoulder, hand, 9.5 * limbScale, '#D69E76', outfitHex)}
+        <HeatNode x={shoulder.x} y={shoulder.y} rx={8} ry={8} active={has('shoulders')} pulse={pulse} />
+        <circle cx={head.x} cy={head.y} r="14.5" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={14.5} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={1} />
+      </g>
+    );
+  }
+
+  if (exerciseId === 'express_side_planks') {
+    const breath = Math.sin(t * 2.2) * 2.5;
+    const foot: Joint = { x: 88, y: 245 };
+    const knee: Joint = { x: 130, y: 222 - breath * 0.4 };
+    const hip: Joint = { x: 174, y: 198 - breath };
+    const shoulder: Joint = { x: 236, y: 170 - breath * 0.6 };
+    const head: Joint = { x: 264, y: 158 - breath * 0.6 };
+    const elbow: Joint = { x: 236, y: 244 };
+    const forearmHand: Joint = { x: 264, y: 244 };
+    const topHand: Joint = { x: 228, y: 108 - breath };
+
+    return (
+      <g>
+        <rect x="64" y="248" width="232" height="8" rx="4" fill="#1A212E" stroke="#2D3748" strokeWidth="1" />
+        {drawLimb(hip, knee, 13.5 * limbScale, '#334155')}
+        {drawLimb(knee, foot, 11.5 * limbScale, '#475569', outfitHex)}
+        <line x1={hip.x} y1={hip.y} x2={shoulder.x} y2={shoulder.y} stroke="#1E293B" strokeWidth={22 * limbScale} strokeLinecap="round" />
+        <line x1={hip.x + 4} y1={hip.y + 4} x2={shoulder.x - 4} y2={shoulder.y + 4} stroke={outfitHex} strokeWidth="3" strokeLinecap="round" />
+        <HeatNode x={(hip.x + shoulder.x) / 2} y={(hip.y + shoulder.y) / 2 + 5} rx={18} ry={10} active={has('core') || has('glutes')} pulse={pulse} />
+        {drawLimb(shoulder, elbow, 10.5 * limbScale, '#D69E76')}
+        {drawLimb(elbow, forearmHand, 9.5 * limbScale, '#D69E76', outfitHex)}
+        {drawLimb(shoulder, topHand, 9.5 * limbScale, '#D69E76', outfitHex)}
+        <HeatNode x={shoulder.x} y={shoulder.y} rx={8.5} ry={8.5} active={has('shoulders')} pulse={pulse} />
+        <circle cx={head.x} cy={head.y} r="14.5" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={14.5} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={1} />
+      </g>
+    );
+  }
+
+  if (exerciseId === 'express_split_squats') {
+    const cycle = (t * 0.65) % 1;
+    const p = (1 - Math.cos(cycle * Math.PI * 2)) / 2;
+    const drop = p * 36;
+    const hip: Joint = { x: 178, y: 158 + drop };
+    const shoulder: Joint = { x: 180, y: 102 + drop };
+    const head: Joint = { x: 184, y: 74 + drop };
+    const frontKnee: Joint = { x: 214 + p * 8, y: 204 + p * 6 };
+    const frontFoot: Joint = { x: 218, y: 252 };
+    const backKnee: Joint = { x: 140, y: 204 + p * 36 };
+    const backFoot: Joint = { x: 112, y: 250 };
+    const hand: Joint = { x: 180, y: 144 + drop };
+
+    return (
+      <g>
+        <ellipse cx="180" cy="258" rx="84" ry="9" fill="#090B0F" opacity="0.7" />
+        {drawLimb(hip, backKnee, 13 * limbScale, '#1E293B')}
+        {drawLimb(backKnee, backFoot, 11 * limbScale, '#334155', '#94A3B8')}
+        <line x1={hip.x} y1={hip.y} x2={shoulder.x} y2={shoulder.y} stroke="#1E293B" strokeWidth={24 * limbScale} strokeLinecap="round" />
+        <line x1={hip.x + 4} y1={hip.y - 4} x2={shoulder.x + 4} y2={shoulder.y + 4} stroke={outfitHex} strokeWidth="3" strokeLinecap="round" />
+        <HeatNode x={hip.x} y={hip.y} rx={12} ry={9} active={has('glutes') || has('core')} pulse={pulse} />
+        {drawLimb(hip, frontKnee, 14 * limbScale, '#334155')}
+        {drawLimb(frontKnee, frontFoot, 12 * limbScale, '#475569', outfitHex)}
+        <HeatSegment a={hip} b={frontKnee} width={10} active={has('quads')} pulse={pulse} />
+        {drawLimb(shoulder, hand, 9.5 * limbScale, '#D69E76', outfitHex)}
+        <circle cx={head.x} cy={head.y} r="15.5" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={15.5} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={1} />
+      </g>
+    );
+  }
+
+  if (exerciseId === 'express_wall_sit') {
+    const breath = Math.sin(t * 2.1) * 1.5;
+    const hip: Joint = { x: 142, y: 196 };
+    const shoulder: Joint = { x: 142, y: 136 + breath * 0.5 };
+    const head: Joint = { x: 144, y: 106 + breath * 0.5 };
+    const knee: Joint = { x: 208, y: 196 };
+    const foot: Joint = { x: 210, y: 252 };
+    const hand: Joint = { x: 194, y: 146 };
+
+    return (
+      <g>
+        <rect x="116" y="50" width="12" height="206" rx="4" fill="#1F2937" stroke="#334155" strokeWidth="1.5" />
+        <ellipse cx="180" cy="258" rx="64" ry="8" fill="#090B0F" opacity="0.7" />
+        {drawLimb(hip, knee, 14.5 * limbScale, '#334155')}
+        {drawLimb(knee, foot, 12 * limbScale, '#475569', outfitHex)}
+        <HeatSegment a={hip} b={knee} width={11} active={has('quads')} pulse={pulse} />
+        <HeatNode x={hip.x} y={hip.y} rx={12} ry={9} active={has('glutes')} pulse={pulse} />
+        <line x1={hip.x} y1={hip.y} x2={shoulder.x} y2={shoulder.y} stroke="#1E293B" strokeWidth={24 * limbScale} strokeLinecap="round" />
+        <line x1={hip.x + 4} y1={hip.y - 4} x2={shoulder.x + 4} y2={shoulder.y + 4} stroke={outfitHex} strokeWidth="3" strokeLinecap="round" />
+        <HeatSegment a={hip} b={shoulder} width={10} active={has('core')} pulse={pulse} />
+        {drawLimb(shoulder, hand, 9.5 * limbScale, '#D69E76', outfitHex)}
+        <circle cx={head.x} cy={head.y} r="15.5" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={15.5} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={1} />
+      </g>
+    );
+  }
+
+  if (exerciseId === 'express_wall_angels') {
+    const cycle = (t * 0.55) % 1;
+    const p = (1 - Math.cos(cycle * Math.PI * 2)) / 2;
+    const shoulderL: Joint = { x: 158, y: 102 };
+    const shoulderR: Joint = { x: 202, y: 102 };
+    const hipL: Joint = { x: 168, y: 158 };
+    const hipR: Joint = { x: 192, y: 158 };
+    const head: Joint = { x: 180, y: 74 };
+    const elbowL: Joint = { x: 126 + p * 8, y: 106 - p * 36 };
+    const elbowR: Joint = { x: 234 - p * 8, y: 106 - p * 36 };
+    const handL: Joint = { x: 122 + p * 14, y: 72 - p * 36 };
+    const handR: Joint = { x: 238 - p * 14, y: 72 - p * 36 };
+
+    return (
+      <g>
+        <rect x="136" y="48" width="88" height="206" rx="10" fill="#121824" stroke="#253042" strokeWidth="1" opacity="0.55" />
+        <ellipse cx="180" cy="258" rx="54" ry="8" fill="#090B0F" opacity="0.7" />
+        <path d={`M ${shoulderL.x} ${shoulderL.y} L ${shoulderR.x} ${shoulderR.y} L ${hipR.x} ${hipR.y} L ${hipL.x} ${hipL.y} Z`} fill="#1E293B" stroke="#334155" strokeWidth="2" />
+        <line x1="180" y1={106} x2="180" y2={154} stroke={outfitHex} strokeWidth="3" strokeLinecap="round" />
+        <HeatNode x={180} y={118} rx={16} ry={12} active={has('back') || has('core')} pulse={pulse} />
+        {drawLimb(hipL, { x: 166, y: 252 }, 13.5 * limbScale, '#334155', outfitHex)}
+        {drawLimb(hipR, { x: 194, y: 252 }, 13.5 * limbScale, '#334155', outfitHex)}
+        {drawLimb(shoulderL, elbowL, 9.5 * limbScale, '#D69E76')}
+        {drawLimb(elbowL, handL, 9 * limbScale, '#D69E76', outfitHex)}
+        {drawLimb(shoulderR, elbowR, 9.5 * limbScale, '#D69E76')}
+        {drawLimb(elbowR, handR, 9 * limbScale, '#D69E76', outfitHex)}
+        <HeatNode x={shoulderL.x} y={shoulderL.y} rx={8} ry={8} active={has('shoulders')} pulse={pulse} />
+        <HeatNode x={shoulderR.x} y={shoulderR.y} rx={8} ry={8} active={has('shoulders')} pulse={pulse} />
+        <circle cx={head.x} cy={head.y} r="15.5" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={15.5} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={0} />
+      </g>
+    );
+  }
+
+  if (exerciseId === 'express_thoracic_twists') {
+    const twist = Math.sin(t * 1.45);
+    const hipL: Joint = { x: 166, y: 158 };
+    const hipR: Joint = { x: 194, y: 158 };
+    const shoulderL: Joint = { x: 156 + twist * 12, y: 102 };
+    const shoulderR: Joint = { x: 204 + twist * 12, y: 102 };
+    const head: Joint = { x: 180 + twist * 7, y: 74 };
+    const handL: Joint = { x: 122 + twist * 22, y: 98 - Math.max(0, -twist) * 26 };
+    const handR: Joint = { x: 238 + twist * 22, y: 98 - Math.max(0, twist) * 26 };
+
+    return (
+      <g>
+        <ellipse cx="180" cy="258" rx="54" ry="8" fill="#090B0F" opacity="0.7" />
+        <path d={`M ${shoulderL.x} ${shoulderL.y} L ${shoulderR.x} ${shoulderR.y} L ${hipR.x} ${hipR.y} L ${hipL.x} ${hipL.y} Z`} fill="#1E293B" stroke="#334155" strokeWidth="2" />
+        <line x1={180 + twist * 6} y1={106} x2="180" y2={154} stroke={outfitHex} strokeWidth="3" strokeLinecap="round" />
+        <HeatNode x={180 + twist * 4} y={128} rx={15} ry={14} active={has('back') || has('core')} pulse={pulse} />
+        {drawLimb(hipL, { x: 166, y: 252 }, 13.5 * limbScale, '#334155', outfitHex)}
+        {drawLimb(hipR, { x: 194, y: 252 }, 13.5 * limbScale, '#334155', outfitHex)}
+        {drawLimb(shoulderL, handL, 9.5 * limbScale, '#D69E76', outfitHex)}
+        {drawLimb(shoulderR, handR, 9.5 * limbScale, '#D69E76', outfitHex)}
+        <HeatNode x={shoulderL.x} y={shoulderL.y} rx={8} ry={8} active={has('shoulders')} pulse={pulse} />
+        <HeatNode x={shoulderR.x} y={shoulderR.y} rx={8} ry={8} active={has('shoulders')} pulse={pulse} />
+        <circle cx={head.x} cy={head.y} r="15.5" fill="#D69E76" />
+        <HairCap cx={head.x} cy={head.y} r={15.5} hairstyle={customization.hairstyle} outfitHex={outfitHex} dir={0} />
+      </g>
+    );
+  }
+
   // Default: Jumping Jacks
   const cycle = (t * 1.15) % 1;
   const p = (1 - Math.cos(cycle * Math.PI * 2)) / 2;
@@ -2951,7 +3630,12 @@ export function AnimatedTrainer({
     !isStageLocked &&
     (phase === 'completed' || (phase === 'ready' && isBeatsOn && !isPaused && !telemetry.active));
   const activeBeatBpm = getTrackBpm(beatTrack);
-  const isRecovery = phase === 'rest' || phase === 'cooldown' || isYogaPoseId(exerciseId);
+  const isRecovery =
+    phase === 'rest' ||
+    phase === 'cooldown' ||
+    isYogaPoseId(exerciseId) ||
+    isWomensYogaPoseId(exerciseId) ||
+    isExpressCalmPoseId(exerciseId);
   const outfitHex = OUTFIT_ACCENT_MAP[customization.outfitColor];
   const stageAccent = isRecovery ? '#22D3EE' : '#C6FF00';
 
