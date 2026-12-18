@@ -33,13 +33,14 @@ interface ConfigPostBody {
 
 const KV_CONFIG_KEY = 'mhgt:remote_app_config_v1';
 const OWNER_MASTER_CODE = process.env.OWNER_MASTER_CODE?.trim().toUpperCase() || 'OWNER2255';
+const DEFAULT_PAYMENT_CHECKOUT_URL = 'https://rzp.io/rzp/scBY2Ll';
 
 const DEFAULT_REMOTE_CONFIG: RemoteAppConfigPayload = {
   announcementBanner: '',
   freeCoachDailyLimit: 3,
   proCoachDailyLimit: 30,
   freeAdsEnabled: true,
-  paymentCheckoutUrl: '',
+  paymentCheckoutUrl: DEFAULT_PAYMENT_CHECKOUT_URL,
   blockedDevices: [],
 };
 
@@ -102,17 +103,20 @@ function sanitizeLimit(raw: unknown, fallback: number, min: number, max: number)
 
 function validateCheckoutUrl(raw: unknown): { valid: true; value: string } | { valid: false } {
   if (raw === undefined || raw === null) {
-    return { valid: true, value: '' };
+    return { valid: true, value: DEFAULT_PAYMENT_CHECKOUT_URL };
   }
   if (typeof raw !== 'string') {
     return { valid: false };
   }
   const trimmed = raw.trim();
   if (!trimmed) {
-    return { valid: true, value: '' };
+    return { valid: true, value: DEFAULT_PAYMENT_CHECKOUT_URL };
   }
   if (trimmed.length > 500) {
     return { valid: false };
+  }
+  if (trimmed === DEFAULT_PAYMENT_CHECKOUT_URL) {
+    return { valid: true, value: DEFAULT_PAYMENT_CHECKOUT_URL };
   }
   try {
     const parsed = new URL(trimmed);
@@ -173,7 +177,10 @@ function sanitizeConfig(raw: unknown): RemoteAppConfigPayload {
       typeof src.freeAdsEnabled === 'boolean'
         ? src.freeAdsEnabled
         : DEFAULT_REMOTE_CONFIG.freeAdsEnabled,
-    paymentCheckoutUrl: urlCheck.valid ? urlCheck.value : '',
+    paymentCheckoutUrl:
+      urlCheck.valid && urlCheck.value
+        ? urlCheck.value
+        : DEFAULT_REMOTE_CONFIG.paymentCheckoutUrl,
     blockedDevices: sanitizeBlockedDevices(src.blockedDevices),
   };
 }
