@@ -6,6 +6,8 @@ import {
   Flower2,
   Layers,
   ShieldCheck,
+  Sparkles,
+  Timer,
   UserCheck,
   Zap,
 } from 'lucide-react';
@@ -42,6 +44,8 @@ export function InjuryFilterBar({
     { key: 'plans_30d', label: pack.ui.filterPlans30, icon: CalendarDays },
     { key: 'weekly_routine', label: pack.ui.filterWeeklyRoutine, icon: CalendarRange },
     { key: 'yoga_times', label: pack.ui.filterYogaTimes, icon: Flower2 },
+    { key: 'womens_special', label: pack.ui.filterWomensSpecial, icon: Sparkles },
+    { key: 'express_30m', label: pack.ui.filterExpress30m, icon: Timer },
   ];
 
   const injuryOptions: { key: InjuryMode; label: string }[] = [
@@ -58,11 +62,11 @@ export function InjuryFilterBar({
 
   return (
     <div className="mb-4 space-y-3">
-      {/* Main Category Tabs: All Moves / Warm-Up / No Equipment / Free Exercises / Dumbbells & Weights / 30-Day Plans / Weekly Routine / Yoga Times */}
+      {/* Main Category Tabs */}
       <nav
         id="workouts-categories-section"
         aria-label={pack.ui.equipmentFilterLabel}
-        className="scroll-mt-20 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1.5 rounded-2xl border border-white/10 bg-[#10141D] p-1.5"
+        className="scroll-mt-20 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5 rounded-2xl border border-white/10 bg-[#10141D] p-1.5"
       >
         {categoryOptions.map((cat) => {
           const Icon = cat.icon;
@@ -73,7 +77,8 @@ export function InjuryFilterBar({
               type="button"
               onClick={() => onSelectEquipmentCategory(cat.key)}
               aria-pressed={active}
-              className={`flex min-h-[44px] min-w-0 overflow-hidden items-center justify-center gap-2 rounded-xl px-2.5 sm:px-3 text-xs sm:text-sm font-bold transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C6FF00] ${
+              title={cat.label}
+              className={`flex min-h-[44px] min-w-0 overflow-hidden items-center justify-center gap-1.5 rounded-xl px-2 text-xs sm:text-[13px] font-bold transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C6FF00] ${
                 active
                   ? 'bg-[#C6FF00] text-[#090B0F]'
                   : 'text-[#CBD5E1] hover:bg-white/[0.04] hover:text-[#F2F5F8]'
