@@ -8,6 +8,7 @@ import { ComplianceHubModal } from './components/ComplianceHubModal';
 import { CustomizeCoachDrawer } from './components/CustomizeCoachDrawer';
 import { DailyStepsModal } from './components/DailyStepsModal';
 import { ExerciseQueue } from './components/ExerciseQueue';
+import { ExpressCombosPanel } from './components/ExpressCombosPanel';
 import { FitnessGuidesModal } from './components/FitnessGuidesModal';
 import { InjuryFilterBar } from './components/InjuryFilterBar';
 import { JunkBurnExerciseId, JunkFoodBurnModal } from './components/JunkFoodBurnModal';
@@ -25,13 +26,16 @@ import { WeeklyRoutinePanel } from './components/WeeklyRoutinePanel';
 import { WorkoutCompleteModal } from './components/WorkoutCompleteModal';
 import { WorkoutControls } from './components/WorkoutControls';
 import { WorkoutSummaryCard } from './components/WorkoutSummaryCard';
+import { WomensSpecialPanel } from './components/WomensSpecialPanel';
 import { YogaTimesPanel } from './components/YogaTimesPanel';
 import { CompliancePageId, SUPPORT_CONTACT_EMAIL } from './data/compliancePages';
+import { getExpressComboDef, getExpressComboExercises } from './data/expressCombos';
 import { FITNESS_GUIDES } from './data/fitnessGuides';
 import { getPlanDaySchedule, isPlanDayProLocked, isPlanRestDay } from './data/plans';
 import { EXERCISES, LANGUAGE_PACKS } from './data/translations';
 import { getTodayWeekdayId, getWeeklyDaySchedule } from './data/weeklyRoutine';
 import { WARMUP_EXERCISES } from './data/warmupRoutine';
+import { getWomensSubCategoryExercises } from './data/womensRoutine';
 import { getYogaSchedule, YOGA_POSES } from './data/yogaRoutine';
 import {
   BeatTrackId,
@@ -43,6 +47,7 @@ import {
   EquipmentCategory,
   ExerciseDefinition,
   ExerciseId,
+  ExpressComboId,
   InjuryMode,
   LanguageCode,
   MuscleGroup,
@@ -60,6 +65,7 @@ import {
   WeekdayId,
   WeeklyProgressState,
   WeightEntry,
+  WomensSubCategoryId,
   WorkoutPhase,
   YogaViewMode,
 } from './types/workout';
@@ -159,13 +165,25 @@ function getEffectiveWorkSeconds(
   if (category === 'warmup_routine' && exercise) {
     return mode === 'express' ? 15 : exercise.workSeconds;
   }
-  if (category === 'yoga_times' && exercise) {
+  if (
+    (category === 'yoga_times' ||
+      category === 'womens_special' ||
+      category === 'express_30m') &&
+    exercise
+  ) {
     if (mode === 'express') {
       return Math.max(15, Math.round(exercise.workSeconds * 0.6));
     }
     return exercise.workSeconds;
   }
   return fallbackWorkSeconds;
+}
+
+function getProModalContext(category: EquipmentCategory): SubscriptionModalContext {
+  if (category === 'yoga_times') return 'yoga';
+  if (category === 'womens_special') return 'womens';
+  if (category === 'express_30m') return 'express';
+  return 'gym';
 }
 
 export default function App() {
@@ -227,7 +245,12 @@ export default function App() {
     subscription.isPro &&
     (subscription.tier === 'yoga_premium' || subscription.tier === 'vip_bundle');
   const hasAnyPaid = subscription.isPro && subscription.tier !== 'free';
-  const hasEffectivePro = equipmentCategory === 'yoga_times' ? hasYogaPro : hasGymPro;
+  const hasEffectivePro =
+    equipmentCategory === 'yoga_times'
+      ? hasYogaPro
+      : equipmentCategory === 'womens_special' || equipmentCategory === 'express_30m'
+        ? hasAnyPaid
+        : hasGymPro;
 
   const [streakData, setStreakData] = useState<StreakData>(() => {
     const initialSub = loadSubscriptionState();
@@ -244,6 +267,10 @@ export default function App() {
   const [weeklyProgress, setWeeklyProgress] = useState<WeeklyProgressState>(loadWeeklyProgress);
   const [yogaViewMode, setYogaViewMode] = useState<YogaViewMode>('all_poses');
   const [yogaWeeklyProgress, setYogaWeeklyProgress] = useState<WeeklyProgressState>(loadYogaWeeklyProgress);
+  const [womensSubCategory, setWomensSubCategory] =
+    useState<WomensSubCategoryId>('toning_sculpting');
+  const [expressComboId, setExpressComboId] =
+    useState<ExpressComboId>('full_body_transform');
 
   const selectedPlanId = plansState.activePlanId;
   const selectedPlanDay = plansState.activeDay;
@@ -322,6 +349,12 @@ export default function App() {
     if (equipmentCategory === 'yoga_times') {
       return getYogaSchedule(yogaViewMode);
     }
+    if (equipmentCategory === 'womens_special') {
+      return getWomensSubCategoryExercises(womensSubCategory);
+    }
+    if (equipmentCategory === 'express_30m') {
+      return getExpressComboExercises(expressComboId);
+    }
     if (equipmentCategory === 'plans_30d') {
       return getPlanDaySchedule(selectedPlanId, selectedPlanDay, injuryMode);
     }
@@ -380,7 +413,7 @@ export default function App() {
     if (filter === 'all') return pool;
     const catFiltered = pool.filter((ex) => ex.category === filter);
     return catFiltered.length > 0 ? catFiltered : pool;
-  }, [equipmentCategory, selectedPlanId, selectedPlanDay, selectedWeekday, yogaViewMode, filter, injuryMode, sessionMode]);
+  }, [equipmentCategory, womensSubCategory, expressComboId, selectedPlanId, selectedPlanDay, selectedWeekday, yogaViewMode, filter, injuryMode, sessionMode]);
 
   const safeIndex = Math.min(currentIndex, Math.max(0, activeExercises.length - 1));
   const currentExercise = activeExercises[safeIndex] ?? EXERCISES[0];
@@ -390,6 +423,10 @@ export default function App() {
     sessionMode,
     roundWorkSeconds,
   );
+  const currentRestSeconds =
+    equipmentCategory === 'express_30m' && sessionMode === 'standard'
+      ? currentExercise.restSeconds
+      : roundRestSeconds;
   const isWeeklyAllProLocked =
     isWeeklyView &&
     !hasGymPro &&
@@ -397,8 +434,16 @@ export default function App() {
     activeExercises.every((ex) => Boolean(ex.isPro));
   const overloadSpec = OVERLOAD_SPEC_MAP[overloadLevel];
   const isRepBased = !isAnyRestView && Boolean(currentExercise.repsSpec);
-  const totalSets = currentExercise.repsSpec ? overloadSpec.sets : 1;
-  const repsCount = currentExercise.repsSpec ? overloadSpec.reps : 0;
+  const totalSets = currentExercise.repsSpec
+    ? equipmentCategory === 'womens_special' || equipmentCategory === 'express_30m'
+      ? currentExercise.repsSpec.sets
+      : overloadSpec.sets
+    : 1;
+  const repsCount = currentExercise.repsSpec
+    ? equipmentCategory === 'womens_special' || equipmentCategory === 'express_30m'
+      ? currentExercise.repsSpec.reps
+      : overloadSpec.reps
+    : 0;
 
   const findNextPlayableIndex = useCallback(
     (
@@ -627,7 +672,12 @@ export default function App() {
       const langPack = LANGUAGE_PACKS[langCode];
       const copy = ex.translations[langCode];
       const repsClause = ex.repsSpec
-        ? ` ${formatSetsRepsLabel(langPack.ui, latestState.overloadLevel)}.`
+        ? latestState.equipmentCategory === 'womens_special' ||
+          latestState.equipmentCategory === 'express_30m'
+          ? ` ${langPack.ui.setsRepsTemplate
+              .replace('{sets}', String(ex.repsSpec.sets))
+              .replace('{reps}', String(ex.repsSpec.reps))}.`
+          : ` ${formatSetsRepsLabel(langPack.ui, latestState.overloadLevel)}.`
         : '';
       const weightCue = ex.equipment === 'dumbbells' ? ` ${langPack.ui.dumbbellVoiceWeightCue}` : '';
       const spokenText = `${copy.name}.${repsClause}${weightCue} ${copy.tips[0]} ${copy.tips[1]}`;
@@ -671,7 +721,7 @@ export default function App() {
         voiceCoach.stop();
         setPhase('ready');
         setIsPaused(false);
-        openProModalFor(latest.equipmentCategory === 'yoga_times' ? 'yoga' : 'gym');
+        openProModalFor(getProModalContext(latest.equipmentCategory));
         return;
       }
 
@@ -878,7 +928,7 @@ export default function App() {
         voiceCoach.playTone('tick');
       }
     } else {
-      const phaseTotal = phase === 'rest' ? roundRestSeconds : roundStretchSeconds;
+      const phaseTotal = phase === 'rest' ? currentRestSeconds : roundStretchSeconds;
       if (secondsLeft < phaseTotal && secondsLeft <= 3) {
         voiceCoach.playTone('tick');
       }
@@ -890,7 +940,7 @@ export default function App() {
     isRepBased,
     safeIndex,
     currentWorkSeconds,
-    roundRestSeconds,
+    currentRestSeconds,
     roundStretchSeconds,
     language,
     currentExercise,
@@ -932,7 +982,7 @@ export default function App() {
         pendingHalfTimeNextIndexRef.current = nextPlayable;
         voiceCoach.stop();
         setPhase('rest');
-        setSecondsLeft(roundRestSeconds);
+        setSecondsLeft(currentRestSeconds);
         setIsPaused(true);
         setSponsoredAdMode('halftime');
         return;
@@ -940,7 +990,7 @@ export default function App() {
 
       voiceCoach.playTone('rest');
       setPhase('rest');
-      setSecondsLeft(roundRestSeconds);
+      setSecondsLeft(currentRestSeconds);
       speakRestCue(nextPlayable, language);
     },
     [
@@ -949,7 +999,7 @@ export default function App() {
       activeExercises,
       hasEffectivePro,
       hasAnyPaid,
-      roundRestSeconds,
+      currentRestSeconds,
       language,
       beginCooldown,
       speakRestCue,
@@ -1077,7 +1127,9 @@ export default function App() {
         (nextCategory === 'dumbbells' ||
           nextCategory === 'plans_30d' ||
           nextCategory === 'weekly_routine' ||
-          nextCategory === 'yoga_times') &&
+          nextCategory === 'yoga_times' ||
+          nextCategory === 'womens_special' ||
+          nextCategory === 'express_30m') &&
         sessionMode === 'low_energy'
       ) {
         setSessionMode('standard');
@@ -1100,6 +1152,22 @@ export default function App() {
         }
         const firstYogaPose = getYogaSchedule(effectiveYogaView)[0];
         nextWorkSeconds = getEffectiveWorkSeconds(firstYogaPose, 'yoga_times', nextMode, nextWorkSeconds);
+      } else if (nextCategory === 'womens_special') {
+        const firstWomensMove = getWomensSubCategoryExercises(womensSubCategory)[0];
+        nextWorkSeconds = getEffectiveWorkSeconds(
+          firstWomensMove,
+          'womens_special',
+          nextMode,
+          nextWorkSeconds,
+        );
+      } else if (nextCategory === 'express_30m') {
+        const firstExpressMove = getExpressComboExercises(expressComboId)[0];
+        nextWorkSeconds = getEffectiveWorkSeconds(
+          firstExpressMove,
+          'express_30m',
+          nextMode,
+          nextWorkSeconds,
+        );
       }
 
       setAdaptationNote(null);
@@ -1112,7 +1180,16 @@ export default function App() {
       setElapsedSeconds(0);
       setSecondsLeft(nextWorkSeconds);
     },
-    [equipmentCategory, todayWeekday, sessionMode, roundWorkSeconds, yogaViewMode, hasYogaPro],
+    [
+      equipmentCategory,
+      todayWeekday,
+      sessionMode,
+      roundWorkSeconds,
+      yogaViewMode,
+      hasYogaPro,
+      womensSubCategory,
+      expressComboId,
+    ],
   );
 
   const handleSelectInjuryMode = useCallback(
@@ -1162,7 +1239,9 @@ export default function App() {
           equipmentCategory === 'dumbbells' ||
           equipmentCategory === 'plans_30d' ||
           equipmentCategory === 'weekly_routine' ||
-          equipmentCategory === 'yoga_times'
+          equipmentCategory === 'yoga_times' ||
+          equipmentCategory === 'womens_special' ||
+          equipmentCategory === 'express_30m'
         ) {
           setEquipmentCategory('no_equipment');
         }
@@ -1379,6 +1458,69 @@ export default function App() {
     beginWarmup();
   }, [activeExercises, yogaViewMode, hasYogaPro, findNextPlayableIndex, beginWarmup, openProModalFor]);
 
+  const handleSelectWomensSubCategory = useCallback(
+    (subCatId: WomensSubCategoryId) => {
+      setWomensSubCategory(subCatId);
+      const firstMove = getWomensSubCategoryExercises(subCatId)[0];
+      setAdaptationNote(null);
+      voiceCoach.stop();
+      setPhase('ready');
+      setIsPaused(false);
+      setCurrentIndex(0);
+      setCurrentSet(1);
+      setCompletedIds(new Set());
+      setElapsedSeconds(0);
+      setSecondsLeft(
+        getEffectiveWorkSeconds(firstMove, 'womens_special', sessionMode, roundWorkSeconds),
+      );
+    },
+    [sessionMode, roundWorkSeconds],
+  );
+
+  const handleStartWomensRoutine = useCallback(() => {
+    const firstPlayable = findNextPlayableIndex(0, activeExercises, hasAnyPaid);
+    if (!hasAnyPaid && firstPlayable === -1) {
+      openProModalFor('womens');
+      return;
+    }
+    setAdaptationNote(null);
+    voiceCoach.stop();
+    setCompletedIds(new Set());
+    setElapsedSeconds(0);
+    beginWarmup();
+  }, [activeExercises, hasAnyPaid, findNextPlayableIndex, beginWarmup, openProModalFor]);
+
+  const handleSelectExpressCombo = useCallback(
+    (comboId: ExpressComboId) => {
+      setExpressComboId(comboId);
+      const firstMove = getExpressComboExercises(comboId)[0];
+      setAdaptationNote(null);
+      voiceCoach.stop();
+      setPhase('ready');
+      setIsPaused(false);
+      setCurrentIndex(0);
+      setCurrentSet(1);
+      setCompletedIds(new Set());
+      setElapsedSeconds(0);
+      setSecondsLeft(
+        getEffectiveWorkSeconds(firstMove, 'express_30m', sessionMode, roundWorkSeconds),
+      );
+    },
+    [sessionMode, roundWorkSeconds],
+  );
+
+  const handleStartExpressCombo = useCallback(() => {
+    if (!hasAnyPaid) {
+      openProModalFor('express');
+      return;
+    }
+    setAdaptationNote(null);
+    voiceCoach.stop();
+    setCompletedIds(new Set());
+    setElapsedSeconds(0);
+    beginWarmup();
+  }, [hasAnyPaid, beginWarmup, openProModalFor]);
+
   const handleSelectPlanDay = useCallback(
     (day: number) => {
       if (day === selectedPlanDay) return;
@@ -1489,7 +1631,7 @@ export default function App() {
 
     if (isPlanDayLocked || isYogaWeeklyLocked) {
       voiceCoach.stop();
-      openProModalFor(equipmentCategory === 'yoga_times' ? 'yoga' : 'gym');
+      openProModalFor(getProModalContext(equipmentCategory));
       return;
     }
 
@@ -1505,7 +1647,7 @@ export default function App() {
 
     if (phase === 'ready') {
       if (!hasEffectivePro && findNextPlayableIndex(0) === -1) {
-        openProModalFor(equipmentCategory === 'yoga_times' ? 'yoga' : 'gym');
+        openProModalFor(getProModalContext(equipmentCategory));
         return;
       }
       setCycleCelebration(null);
@@ -1524,7 +1666,7 @@ export default function App() {
 
     if (phase === 'completed') {
       if (!hasEffectivePro && findNextPlayableIndex(0) === -1) {
-        openProModalFor(equipmentCategory === 'yoga_times' ? 'yoga' : 'gym');
+        openProModalFor(getProModalContext(equipmentCategory));
         return;
       }
       setCycleCelebration(null);
@@ -1576,7 +1718,7 @@ export default function App() {
     voiceCoach.stop();
 
     if (isPlanDayLocked || isYogaWeeklyLocked) {
-      openProModalFor(equipmentCategory === 'yoga_times' ? 'yoga' : 'gym');
+      openProModalFor(getProModalContext(equipmentCategory));
       return;
     }
 
@@ -1592,7 +1734,7 @@ export default function App() {
 
     if (phase === 'ready') {
       if (!hasEffectivePro && findNextPlayableIndex(0) === -1) {
-        openProModalFor(equipmentCategory === 'yoga_times' ? 'yoga' : 'gym');
+        openProModalFor(getProModalContext(equipmentCategory));
         return;
       }
       setElapsedSeconds(0);
@@ -1741,7 +1883,7 @@ export default function App() {
 
   const handleRestart = useCallback(() => {
     if (isPlanDayLocked || isYogaWeeklyLocked || (!hasEffectivePro && findNextPlayableIndex(0) === -1)) {
-      openProModalFor(equipmentCategory === 'yoga_times' ? 'yoga' : 'gym');
+      openProModalFor(getProModalContext(equipmentCategory));
       return;
     }
     if (isPlanRest) {
@@ -1788,7 +1930,7 @@ export default function App() {
         if (phase !== 'ready' && phase !== 'completed') {
           setIsPaused(true);
         }
-        openProModalFor(equipmentCategory === 'yoga_times' ? 'yoga' : 'gym');
+        openProModalFor(getProModalContext(equipmentCategory));
         return;
       }
       const idx = activeExercises.findIndex((ex) => ex.id === exercise.id);
@@ -1873,7 +2015,7 @@ export default function App() {
 
   const handleOpenCustomize = useCallback(() => {
     if (!hasAnyPaid) {
-      openProModalFor(equipmentCategory === 'yoga_times' ? 'yoga' : 'gym');
+      openProModalFor(getProModalContext(equipmentCategory));
       return;
     }
     setIsCustomizeOpen(true);
@@ -1917,7 +2059,9 @@ export default function App() {
               ? subscription.tier
               : proModalContext === 'yoga'
                 ? 'yoga_premium'
-                : 'gym_pro'))
+                : proModalContext === 'womens' || proModalContext === 'express'
+                  ? 'vip_bundle'
+                  : 'gym_pro'))
         : 'free';
 
       const nextSubscription: SubscriptionState = unlocked
@@ -1956,7 +2100,12 @@ export default function App() {
 
       const nextHasGym = unlocked && (resolvedTier === 'gym_pro' || resolvedTier === 'vip_bundle');
       const nextHasYoga = unlocked && (resolvedTier === 'yoga_premium' || resolvedTier === 'vip_bundle');
-      const nextEffective = equipmentCategory === 'yoga_times' ? nextHasYoga : nextHasGym;
+      const nextEffective =
+        equipmentCategory === 'yoga_times'
+          ? nextHasYoga
+          : equipmentCategory === 'womens_special' || equipmentCategory === 'express_30m'
+            ? unlocked && resolvedTier !== 'free'
+            : nextHasGym;
       const willLockPlanDay =
         !nextHasGym &&
         equipmentCategory === 'plans_30d' &&
@@ -2126,7 +2275,7 @@ export default function App() {
       voiceCoach.stop();
       setPhase('ready');
       setIsPaused(false);
-      openProModalFor(equipmentCategory === 'yoga_times' ? 'yoga' : 'gym');
+      openProModalFor(getProModalContext(equipmentCategory));
     }
   }, [
     hasEffectivePro,
@@ -2175,9 +2324,10 @@ export default function App() {
 
   const subtitleText = useMemo(() => {
     if (isStageLocked) {
-      return equipmentCategory === 'yoga_times'
-        ? pack.ui.yogaStageLockedDesc
-        : pack.ui.proStageLockedDesc;
+      if (equipmentCategory === 'yoga_times') return pack.ui.yogaStageLockedDesc;
+      if (equipmentCategory === 'womens_special') return pack.ui.womensStageLockedDesc;
+      if (equipmentCategory === 'express_30m') return pack.ui.expressStageLockedDesc;
+      return pack.ui.proStageLockedDesc;
     }
     if (isWeeklyRest) {
       return pack.ui.weeklySundaySpeech;
@@ -2247,9 +2397,10 @@ export default function App() {
 
   const stageStateLabel = useMemo(() => {
     if (isStageLocked) {
-      return equipmentCategory === 'yoga_times'
-        ? pack.ui.yogaStageLockedTitle
-        : pack.ui.proStageLockedTitle;
+      if (equipmentCategory === 'yoga_times') return pack.ui.yogaStageLockedTitle;
+      if (equipmentCategory === 'womens_special') return pack.ui.womensStageLockedTitle;
+      if (equipmentCategory === 'express_30m') return pack.ui.expressStageLockedTitle;
+      return pack.ui.proStageLockedTitle;
     }
     if (isWeeklyRest) return pack.ui.weeklySundayTitle;
     if (isPlanRest) return pack.ui.planRestDayTitle;
@@ -2281,6 +2432,9 @@ export default function App() {
   ]);
 
   const totalKcal = useMemo(() => {
+    if (equipmentCategory === 'express_30m') {
+      return getExpressComboDef(expressComboId).estimatedKcal;
+    }
     const durationScale = roundWorkSeconds / 30;
     const intensityScale = sessionMode === 'low_energy' ? 0.85 : 1;
     const playableExercises = activeExercises.filter((ex) => !ex.isPro || hasEffectivePro);
@@ -2289,9 +2443,12 @@ export default function App() {
       return acc + Math.round(ex.kcalEstimate * durationScale * intensityScale);
     }, 0);
     return Math.max(10, circuitKcal + Math.round(8 * (roundStretchSeconds / 20)));
-  }, [activeExercises, hasEffectivePro, roundWorkSeconds, roundStretchSeconds, sessionMode]);
+  }, [equipmentCategory, expressComboId, activeExercises, hasEffectivePro, roundWorkSeconds, roundStretchSeconds, sessionMode]);
 
   const totalTimeFormatted = useMemo(() => {
+    if (equipmentCategory === 'express_30m' && elapsedSeconds < 10) {
+      return `30${pack.ui.minutesUnit}`;
+    }
     const playableExercises = activeExercises.filter((ex) => !ex.isPro || hasEffectivePro);
     const plannedSec =
       roundStretchSeconds * 2 +
@@ -2323,7 +2480,7 @@ export default function App() {
     phase === 'warmup' || phase === 'cooldown'
       ? roundStretchSeconds
       : phase === 'rest'
-        ? roundRestSeconds
+        ? currentRestSeconds
         : currentWorkSeconds;
 
   return (
@@ -2340,7 +2497,7 @@ export default function App() {
         onOpenBadges={() => setIsBadgesOpen(true)}
         onOpenProgress={() => setIsProgressOpen(true)}
         onOpenBmi={() => setIsBmiOpen(true)}
-        onOpenProModal={() => openProModalFor(equipmentCategory === 'yoga_times' ? 'yoga' : 'gym')}
+        onOpenProModal={() => openProModalFor(getProModalContext(equipmentCategory))}
       />
 
       {isDeviceRestricted && (
@@ -2426,6 +2583,28 @@ export default function App() {
           />
         )}
 
+        {equipmentCategory === 'womens_special' && (
+          <WomensSpecialPanel
+            language={language}
+            selectedSubCategory={womensSubCategory}
+            isPro={hasAnyPaid}
+            onSelectSubCategory={handleSelectWomensSubCategory}
+            onStartRoutine={handleStartWomensRoutine}
+            onOpenProModal={() => openProModalFor('womens')}
+          />
+        )}
+
+        {equipmentCategory === 'express_30m' && (
+          <ExpressCombosPanel
+            language={language}
+            selectedComboId={expressComboId}
+            isPro={hasAnyPaid}
+            onSelectCombo={handleSelectExpressCombo}
+            onStartCombo={handleStartExpressCombo}
+            onOpenProModal={() => openProModalFor('express')}
+          />
+        )}
+
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
           {/* Center Stage: Talking Animated Trainer + Muscle Heatmap + Subtitles + Controls */}
           <div className="space-y-4 lg:col-span-7 xl:col-span-8">
@@ -2440,12 +2619,20 @@ export default function App() {
               lockedTitle={
                 equipmentCategory === 'yoga_times'
                   ? pack.ui.yogaStageLockedTitle
-                  : pack.ui.proStageLockedTitle
+                  : equipmentCategory === 'womens_special'
+                    ? pack.ui.womensStageLockedTitle
+                    : equipmentCategory === 'express_30m'
+                      ? pack.ui.expressStageLockedTitle
+                      : pack.ui.proStageLockedTitle
               }
               lockedDesc={
                 equipmentCategory === 'yoga_times'
                   ? pack.ui.yogaStageLockedDesc
-                  : pack.ui.proStageLockedDesc
+                  : equipmentCategory === 'womens_special'
+                    ? pack.ui.womensStageLockedDesc
+                    : equipmentCategory === 'express_30m'
+                      ? pack.ui.expressStageLockedDesc
+                      : pack.ui.proStageLockedDesc
               }
               unlockCtaLabel={pack.ui.goPro}
               isPaused={isPaused}
@@ -2465,7 +2652,7 @@ export default function App() {
               rotationSidePreset={pack.ui.rotationSidePreset}
               rotationTapHint={pack.ui.rotationTapHint}
               onOpenCustomize={handleOpenCustomize}
-              onOpenProModal={() => openProModalFor(equipmentCategory === 'yoga_times' ? 'yoga' : 'gym')}
+              onOpenProModal={() => openProModalFor(getProModalContext(equipmentCategory))}
             />
 
             {phase === 'completed' && (
@@ -2484,7 +2671,11 @@ export default function App() {
               lockedTitleOverride={
                 equipmentCategory === 'yoga_times'
                   ? pack.ui.yogaStageLockedTitle
-                  : pack.ui.proStageLockedTitle
+                  : equipmentCategory === 'womens_special'
+                    ? pack.ui.womensStageLockedTitle
+                    : equipmentCategory === 'express_30m'
+                      ? pack.ui.expressStageLockedTitle
+                      : pack.ui.proStageLockedTitle
               }
               isRestDay={isAnyRestView}
               isRestDayDone={
@@ -2504,6 +2695,11 @@ export default function App() {
               beatTrack={beatTrack}
               isRepBased={isRepBased}
               overloadLevel={overloadLevel}
+              customSetsReps={
+                equipmentCategory === 'womens_special' || equipmentCategory === 'express_30m'
+                  ? (currentExercise.repsSpec ?? null)
+                  : null
+              }
               currentSet={currentSet}
               totalSets={totalSets}
               repsCount={repsCount}
@@ -2526,7 +2722,7 @@ export default function App() {
               onToggleBeats={handleToggleBeats}
               onSelectBeatTrack={handleSelectBeatTrack}
               onRestart={handleRestart}
-              onOpenProModal={() => openProModalFor(equipmentCategory === 'yoga_times' ? 'yoga' : 'gym')}
+              onOpenProModal={() => openProModalFor(getProModalContext(equipmentCategory))}
             />
           </div>
 
@@ -2741,7 +2937,7 @@ export default function App() {
         }}
         onUpgradeToPro={() => {
           setSponsoredAdMode(null);
-          openProModalFor(equipmentCategory === 'yoga_times' ? 'yoga' : 'gym');
+          openProModalFor(getProModalContext(equipmentCategory));
         }}
       />
 
@@ -2876,7 +3072,7 @@ export default function App() {
         onToggleBeats={handleToggleBeats}
         onSelectBeatTrack={handleSelectBeatTrack}
         onSelectLanguage={handleSelectLanguage}
-        onOpenProModal={() => openProModalFor(equipmentCategory === 'yoga_times' ? 'yoga' : 'gym')}
+        onOpenProModal={() => openProModalFor(getProModalContext(equipmentCategory))}
       />
       <BodyAgeModal
         isOpen={isBodyAgeOpen}
@@ -2923,7 +3119,7 @@ export default function App() {
         overloadLevel={overloadLevel}
         customization={customization}
         onSelectLanguage={handleSelectLanguage}
-        onOpenProModal={() => openProModalFor(equipmentCategory === 'yoga_times' ? 'yoga' : 'gym')}
+        onOpenProModal={() => openProModalFor(getProModalContext(equipmentCategory))}
         onClose={() => setIsAskCoachOpen(false)}
       />
 
