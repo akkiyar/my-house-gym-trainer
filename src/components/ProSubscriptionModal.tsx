@@ -25,6 +25,7 @@ import {
 } from '../utils/proSecurity';
 import { loadRegisteredContact, saveRegisteredContact } from '../utils/storage';
 import {
+  DEFAULT_PAYMENT_CHECKOUT_URL,
   getSafeCheckoutUrl,
   isDeviceBlocked,
   loadRemoteConfig,
@@ -70,6 +71,10 @@ function getDefaultTierForModal(
     if (isPro && activeTier === 'vip_bundle') return 'vip_bundle';
     return 'yoga_premium';
   }
+  if (modalContext === 'womens' || modalContext === 'express') {
+    if (isPro && activeTier !== 'free') return activeTier;
+    return 'vip_bundle';
+  }
   if (isPro && activeTier !== 'free') {
     return activeTier;
   }
@@ -88,7 +93,7 @@ export function ProSubscriptionModal({
   activatedVipCode = null,
   expiresAt = null,
   modalContext,
-  paymentCheckoutUrl = '',
+  paymentCheckoutUrl = DEFAULT_PAYMENT_CHECKOUT_URL,
   onUnlockPro,
   onUpdateBillingCycle,
   onUpdateTier,
@@ -161,7 +166,8 @@ export function ProSubscriptionModal({
   if (!isOpen) return null;
 
   const pack = LANGUAGE_PACKS[language];
-  const safeCheckoutUrl = getSafeCheckoutUrl(paymentCheckoutUrl);
+  const safeCheckoutUrl =
+    getSafeCheckoutUrl(paymentCheckoutUrl) ?? getSafeCheckoutUrl(DEFAULT_PAYMENT_CHECKOUT_URL);
   const monthlyPricing = getProPricing(language, 'monthly', currencyOverride, selectedTier);
   const yearlyPricing = getProPricing(language, 'yearly', currencyOverride, selectedTier);
   const activePricing = selectedCycle === 'yearly' ? yearlyPricing : monthlyPricing;
@@ -182,17 +188,24 @@ export function ProSubscriptionModal({
     vip_bundle: pack.ui.tierVipBundleDesc,
   };
 
-  const visibleTiers: PaidPlanTier[] = hasAnyActivePaid
-    ? ['gym_pro', 'yoga_premium', 'vip_bundle']
-    : modalContext === 'yoga'
-      ? ['yoga_premium', 'vip_bundle']
-      : ['gym_pro', 'vip_bundle'];
+  const visibleTiers: PaidPlanTier[] =
+    hasAnyActivePaid || modalContext === 'womens' || modalContext === 'express'
+      ? ['gym_pro', 'yoga_premium', 'vip_bundle']
+      : modalContext === 'yoga'
+        ? ['yoga_premium', 'vip_bundle']
+        : ['gym_pro', 'vip_bundle'];
 
   const featureBullets =
     selectedTier === 'yoga_premium'
       ? [pack.ui.yogaFeature1, pack.ui.yogaFeature2, pack.ui.yogaFeature3]
       : selectedTier === 'vip_bundle'
-        ? [pack.ui.vipFeature1, pack.ui.vipFeature2, pack.ui.vipFeature3]
+        ? [
+            pack.ui.vipFeature1,
+            pack.ui.vipFeature2,
+            pack.ui.womensVipBundleHighlight,
+            pack.ui.expressVipBundleHighlight,
+            pack.ui.vipFeature3,
+          ]
         : [pack.ui.proFeature1, pack.ui.proFeature2, pack.ui.proFeature3];
 
   const handleSelectTier = (tier: PaidPlanTier) => {
@@ -374,13 +387,21 @@ export function ProSubscriptionModal({
     ? pack.ui.mySubModalTitle
     : modalContext === 'yoga'
       ? pack.ui.tierYogaPremiumTitle
-      : pack.ui.proModalTitle;
+      : modalContext === 'womens'
+        ? pack.ui.womensModalTitle
+        : modalContext === 'express'
+          ? pack.ui.expressModalTitle
+          : pack.ui.proModalTitle;
 
   const modalSubtitle = hasAnyActivePaid
     ? pack.ui.mySubModalSubtitle
     : modalContext === 'yoga'
       ? pack.ui.yogaStageLockedDesc
-      : pack.ui.proModalSubtitle;
+      : modalContext === 'womens'
+        ? pack.ui.womensModalSubtitle
+        : modalContext === 'express'
+          ? pack.ui.expressModalSubtitle
+          : pack.ui.proModalSubtitle;
 
   const activeTierPricing =
     activeTier !== 'free'
@@ -562,6 +583,12 @@ export function ProSubscriptionModal({
                   <p className="mt-1 text-[11px] leading-snug text-[#94A3B8]">
                     {tierDescMap[tier]}
                   </p>
+                  {isVip && (
+                    <div className="mt-1.5 space-y-0.5 text-[11px] font-semibold leading-snug">
+                      <p className="text-rose-300">✦ {pack.ui.womensVipBundleHighlight}</p>
+                      <p className="text-amber-300">✦ {pack.ui.expressVipBundleHighlight}</p>
+                    </div>
+                  )}
                 </div>
 
                 <div className="mt-2.5 border-t border-white/10 pt-2 text-[11px] tabular-nums">
