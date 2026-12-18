@@ -109,6 +109,8 @@ export function SideNavDrawer({
     { key: 'plans_30d', label: pack.ui.filterPlans30 },
     { key: 'weekly_routine', label: pack.ui.filterWeeklyRoutine },
     { key: 'yoga_times', label: pack.ui.filterYogaTimes },
+    { key: 'womens_special', label: pack.ui.filterWomensSpecial },
+    { key: 'express_30m', label: pack.ui.filterExpress30m },
   ];
 
   const injuryOptions: { key: InjuryMode; label: string }[] = [
@@ -214,6 +216,8 @@ export function SideNavDrawer({
               {categoryOptions.map((cat) => {
                 const active = equipmentCategory === cat.key;
                 const isYoga = cat.key === 'yoga_times';
+                const isWomens = cat.key === 'womens_special';
+                const isExpress = cat.key === 'express_30m';
                 return (
                   <button
                     key={cat.key}
@@ -224,7 +228,11 @@ export function SideNavDrawer({
                       active
                         ? isYoga
                           ? 'bg-[#22D3EE] text-[#090B0F] font-bold'
-                          : 'bg-[#C6FF00] text-[#090B0F] font-bold'
+                          : isWomens
+                            ? 'bg-rose-400 text-[#090B0F] font-bold'
+                            : isExpress
+                              ? 'bg-amber-400 text-[#090B0F] font-bold'
+                              : 'bg-[#C6FF00] text-[#090B0F] font-bold'
                         : 'border border-white/10 bg-[#090B0F] text-[#CBD5E1] hover:border-white/25 hover:text-[#F2F5F8]'
                     }`}
                   >
