@@ -62,7 +62,38 @@ export type ExerciseId =
   | 'warmup_side_bends'
   | 'warmup_march_in_place'
   | 'warmup_jumping_jacks'
-  | 'cooldown_child_pose';
+  | 'cooldown_child_pose'
+  | 'womens_glute_bridges'
+  | 'womens_sumo_squats'
+  | 'womens_wall_pushups'
+  | 'womens_side_leg_raises'
+  | 'womens_tricep_dips'
+  | 'womens_march_in_place'
+  | 'womens_standing_oblique_crunches'
+  | 'womens_step_jacks'
+  | 'womens_high_knee_marches'
+  | 'womens_plank_hold'
+  | 'womens_bird_dog'
+  | 'womens_dead_bug'
+  | 'womens_heel_touches'
+  | 'womens_pelvic_tilts'
+  | 'womens_butterfly_pose'
+  | 'womens_cobra_pose'
+  | 'womens_cat_cow'
+  | 'womens_child_pose'
+  | 'womens_legs_up_wall'
+  | 'womens_anulom_vilom'
+  | 'express_plank_jacks'
+  | 'express_flutter_kicks'
+  | 'express_wide_pushups'
+  | 'express_pike_pushups'
+  | 'express_shoulder_taps'
+  | 'express_superman_hold'
+  | 'express_side_planks'
+  | 'express_split_squats'
+  | 'express_wall_sit'
+  | 'express_wall_angels'
+  | 'express_thoracic_twists';
 
 export type EquipmentCategory =
   | 'all'
@@ -72,7 +103,58 @@ export type EquipmentCategory =
   | 'dumbbells'
   | 'plans_30d'
   | 'weekly_routine'
-  | 'yoga_times';
+  | 'yoga_times'
+  | 'womens_special'
+  | 'express_30m';
+
+export type ExpressComboId =
+  | 'full_body_transform'
+  | 'belly_hiit_burn'
+  | 'upper_chest_core'
+  | 'lower_glute_sculpt'
+  | 'posture_energy_reset'
+  | 'womens_toning_hormonal';
+
+export interface ExpressComboDefinition {
+  id: ExpressComboId;
+  isPro: true;
+  totalMinutes: 30;
+  warmupMinutes: 5;
+  mainMinutes: 20;
+  cooldownMinutes: 5;
+  estimatedKcal: number;
+  exercises: ExerciseDefinition[];
+  translations: Record<
+    LanguageCode,
+    {
+      title: string;
+      subtitle: string;
+      warmupSummary: string;
+      mainSummary: string;
+      cooldownSummary: string;
+    }
+  >;
+}
+
+export type WomensSubCategoryId =
+  | 'toning_sculpting'
+  | 'low_impact_cardio'
+  | 'belly_core'
+  | 'pcos_hormonal_yoga';
+
+export interface WomensSubCategoryDefinition {
+  id: WomensSubCategoryId;
+  isPro: boolean;
+  exerciseIds: ExerciseId[];
+  translations: Record<
+    LanguageCode,
+    {
+      title: string;
+      subtitle: string;
+      badgeLabel: string;
+    }
+  >;
+}
 
 export type WeekdayId = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 
@@ -154,7 +236,7 @@ export type SubscriptionTier = 'free' | 'gym_pro' | 'yoga_premium' | 'vip_bundle
 
 export type PaidPlanTier = 'gym_pro' | 'yoga_premium' | 'vip_bundle';
 
-export type SubscriptionModalContext = 'gym' | 'yoga';
+export type SubscriptionModalContext = 'gym' | 'yoga' | 'womens' | 'express';
 
 export interface VipFriendEntry {
   id: string;
@@ -866,5 +948,35 @@ export interface LanguagePack {
     ownerApproveIssueVipAction: string;
     ownerTicketApprovedBadge: string;
     ownerTicketPendingBadge: string;
+    // Women's Special Dedicated Tab & Sub-Categories
+    filterWomensSpecial: string;
+    womensPanelHeading: string;
+    womensPanelSubtitle: string;
+    womensFreePreviewBadge: string;
+    womensProLockedBadge: string;
+    womensExercisesCountSuffix: string;
+    womensStartCategoryAction: string;
+    womensUnlockCategoryAction: string;
+    womensStageLockedTitle: string;
+    womensStageLockedDesc: string;
+    womensModalTitle: string;
+    womensModalSubtitle: string;
+    womensVipBundleHighlight: string;
+    // 30-Min Express Pro Combos Dedicated Tab
+    filterExpress30m: string;
+    expressPanelHeading: string;
+    expressPanelSubtitle: string;
+    expressAllProBadge: string;
+    expressDurationTag: string;
+    expressWarmupPhaseLabel: string;
+    expressMainPhaseLabel: string;
+    expressCooldownPhaseLabel: string;
+    expressStartComboAction: string;
+    expressUnlockComboAction: string;
+    expressStageLockedTitle: string;
+    expressStageLockedDesc: string;
+    expressModalTitle: string;
+    expressModalSubtitle: string;
+    expressVipBundleHighlight: string;
   };
 }
