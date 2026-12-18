@@ -3,12 +3,14 @@ import { OWNER_MASTER_CODE } from './proSecurity';
 
 const REMOTE_CONFIG_STORAGE_KEY = 'mhgt_remote_config';
 
+export const DEFAULT_PAYMENT_CHECKOUT_URL = 'https://rzp.io/rzp/scBY2Ll';
+
 export const DEFAULT_REMOTE_CONFIG: RemoteAppConfig = {
   announcementBanner: '',
   freeCoachDailyLimit: 3,
   proCoachDailyLimit: 30,
   freeAdsEnabled: true,
-  paymentCheckoutUrl: '',
+  paymentCheckoutUrl: DEFAULT_PAYMENT_CHECKOUT_URL,
   blockedDevices: [],
 };
 
@@ -56,6 +58,9 @@ export function getSafeCheckoutUrl(raw: string | null | undefined): string | nul
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 500) return null;
+  if (trimmed === DEFAULT_PAYMENT_CHECKOUT_URL) {
+    return DEFAULT_PAYMENT_CHECKOUT_URL;
+  }
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
@@ -105,7 +110,8 @@ export function sanitizeRemoteConfig(raw: unknown): RemoteAppConfig {
       typeof src.freeAdsEnabled === 'boolean'
         ? src.freeAdsEnabled
         : DEFAULT_REMOTE_CONFIG.freeAdsEnabled,
-    paymentCheckoutUrl: getSafeCheckoutUrl(src.paymentCheckoutUrl) ?? '',
+    paymentCheckoutUrl:
+      getSafeCheckoutUrl(src.paymentCheckoutUrl) ?? DEFAULT_REMOTE_CONFIG.paymentCheckoutUrl,
     blockedDevices: sanitizeBlockedDevices(src.blockedDevices),
   };
 }
