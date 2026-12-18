@@ -76,6 +76,16 @@ export function ExerciseQueue({
                 <span aria-hidden="true"> · </span>
                 <span className="tabular-nums">{restSeconds}{pack.ui.secondsUnit} {pack.ui.restDurationLabel}</span>
               </>
+            ) : equipmentCategory === 'womens_special' ? (
+              <>
+                <span className="tabular-nums">{restSeconds}{pack.ui.secondsUnit} {pack.ui.restDurationLabel}</span>
+              </>
+            ) : equipmentCategory === 'express_30m' ? (
+              <>
+                <span>{pack.ui.expressDurationTag}</span>
+                <span aria-hidden="true"> · </span>
+                <span className="tabular-nums">15–20{pack.ui.secondsUnit} {pack.ui.restDurationLabel}</span>
+              </>
             ) : (
               <>
                 <span className="tabular-nums">{workSeconds}{pack.ui.secondsUnit} {pack.ui.workDurationLabel}</span>
@@ -98,6 +108,8 @@ export function ExerciseQueue({
         equipmentCategory !== 'plans_30d' &&
         equipmentCategory !== 'weekly_routine' &&
         equipmentCategory !== 'yoga_times' &&
+        equipmentCategory !== 'womens_special' &&
+        equipmentCategory !== 'express_30m' &&
         equipmentCategory !== 'warmup_routine' && (
         <div
           className={`mt-4 grid gap-1 rounded-xl bg-[#090B0F] p-1 border border-white/10 ${
@@ -150,12 +162,23 @@ export function ExerciseQueue({
             const isLocked = Boolean(forceLockedPlanDay || (exercise.isPro && !isPro));
             const showCrown = Boolean(forceLockedPlanDay || exercise.isPro);
             const durationOrReps = exercise.repsSpec
-              ? dynamicSetsRepsLabel
+              ? equipmentCategory === 'womens_special' || equipmentCategory === 'express_30m'
+                ? pack.ui.setsRepsTemplate
+                    .replace('{sets}', String(exercise.repsSpec.sets))
+                    .replace('{reps}', String(exercise.repsSpec.reps))
+                : dynamicSetsRepsLabel
               : `${
-                  equipmentCategory === 'yoga_times' || equipmentCategory === 'warmup_routine'
+                  equipmentCategory === 'yoga_times' ||
+                  equipmentCategory === 'warmup_routine' ||
+                  equipmentCategory === 'womens_special' ||
+                  equipmentCategory === 'express_30m'
                     ? exercise.workSeconds
                     : workSeconds
                 }${pack.ui.secondsUnit}`;
+            const rowScheduleLabel =
+              equipmentCategory === 'express_30m'
+                ? `${durationOrReps} · ${exercise.restSeconds}${pack.ui.secondsUnit} ${pack.ui.restDurationLabel}`
+                : durationOrReps;
             const weightBadge =
               exercise.equipment === 'dumbbells'
                 ? getDumbbellWeightBadge(exercise.id, pack.ui, overloadLevel)
@@ -210,7 +233,7 @@ export function ExerciseQueue({
                     <p className="truncate text-xs text-[#94A3B8]">
                       {isLocked ? pack.ui.proLockedHint : copy.target}
                       <span aria-hidden="true"> · </span>
-                      <span className="tabular-nums font-medium text-[#CBD5E1]">{durationOrReps}</span>
+                      <span className="tabular-nums font-medium text-[#CBD5E1]">{rowScheduleLabel}</span>
                     </p>
                     {weightBadge && (
                       <span
