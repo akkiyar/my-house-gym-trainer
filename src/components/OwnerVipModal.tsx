@@ -35,6 +35,7 @@ import {
   syncVipRegistryFromRemote,
 } from '../utils/proSecurity';
 import {
+  DEFAULT_PAYMENT_CHECKOUT_URL,
   isDeviceBlocked,
   normalizeDeviceIdInput,
   saveRemoteConfigToServer,
@@ -71,7 +72,9 @@ export function OwnerVipModal({
   const [draftFreeLimit, setDraftFreeLimit] = useState(String(remoteConfig.freeCoachDailyLimit));
   const [draftProLimit, setDraftProLimit] = useState(String(remoteConfig.proCoachDailyLimit));
   const [draftFreeAdsEnabled, setDraftFreeAdsEnabled] = useState(remoteConfig.freeAdsEnabled);
-  const [draftPaymentUrl, setDraftPaymentUrl] = useState(remoteConfig.paymentCheckoutUrl);
+  const [draftPaymentUrl, setDraftPaymentUrl] = useState(
+    remoteConfig.paymentCheckoutUrl || DEFAULT_PAYMENT_CHECKOUT_URL,
+  );
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [settingsFeedback, setSettingsFeedback] = useState<{
     kind: 'ok' | 'error';
@@ -98,7 +101,7 @@ export function OwnerVipModal({
     setDraftFreeLimit(String(remoteConfig.freeCoachDailyLimit));
     setDraftProLimit(String(remoteConfig.proCoachDailyLimit));
     setDraftFreeAdsEnabled(remoteConfig.freeAdsEnabled);
-    setDraftPaymentUrl(remoteConfig.paymentCheckoutUrl);
+    setDraftPaymentUrl(remoteConfig.paymentCheckoutUrl || DEFAULT_PAYMENT_CHECKOUT_URL);
     setSettingsFeedback(null);
     setBlockDeviceInput('');
     setBlockFeedback(null);
@@ -211,7 +214,7 @@ export function OwnerVipModal({
         ? Math.min(500, Math.max(1, Math.round(parsedPro)))
         : remoteConfig.proCoachDailyLimit,
       freeAdsEnabled: draftFreeAdsEnabled,
-      paymentCheckoutUrl: draftPaymentUrl.trim(),
+      paymentCheckoutUrl: draftPaymentUrl.trim() || DEFAULT_PAYMENT_CHECKOUT_URL,
       blockedDevices: remoteConfig.blockedDevices ?? [],
     };
 
