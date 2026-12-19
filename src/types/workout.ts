@@ -919,6 +919,7 @@ export interface LanguagePack {
     restoreProButton: string;
     restoreProHeading: string;
     restoreProSubtitle: string;
+    restoreProRazorpayNote: string;
     restoreProAction: string;
     restoreProLoading: string;
     restoreProSuccessTemplate: string;
