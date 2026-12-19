@@ -847,6 +847,9 @@ export function ProSubscriptionModal({
               {isRestoreOpen ? '▲' : '▼'}
             </span>
           </button>
+          <p className="mt-1 text-[11px] leading-relaxed text-[#94A3B8]">
+            {pack.ui.restoreProRazorpayNote}
+          </p>
 
           {isRestoreOpen && (
             <form onSubmit={handleRestoreProSubmit} className="mt-3 space-y-2.5 border-t border-white/10 pt-3">
