@@ -46,11 +46,16 @@ interface VipRequestBody {
   tier?: unknown;
   billingCycle?: unknown;
   paymentId?: unknown;
+  entries?: unknown;
 }
 
 const KV_STORAGE_KEY = 'mhgt:vip_registry_v1';
 const KV_PRO_PASSES_KEY = 'mhgt:pro_passes_v1';
 const OWNER_MASTER_CODE = process.env.OWNER_MASTER_CODE?.trim().toUpperCase() || 'OWNER2255';
+const VIP_EXPIRED_ERROR =
+  'Your 30-day VIP pass has expired. Please subscribe via Razorpay to continue full Pro access.';
+const VIP_CONTACT_REQUIRED_ERROR =
+  'Please enter your 10-digit Mobile Number or Email above before activating your VIP Code';
 
 const INITIAL_VIP_RECORDS: StoredVipRecord[] = [
   {
@@ -283,14 +288,14 @@ async function loadRegistry(): Promise<StoredVipRecord[]> {
   }
 }
 
-async function saveRegistry(records: StoredVipRecord[]): Promise<void> {
+async function saveRegistry(records: StoredVipRecord[]): Promise<'kv' | 'memory'> {
   const clean = sanitizeRecords(records);
   setMemoryStore(clean);
   const kv = getKvConfig();
-  if (!kv) return;
+  if (!kv) return 'memory';
 
   try {
-    await fetch(`${kv.url}/set/${encodeURIComponent(KV_STORAGE_KEY)}`, {
+    const res = await fetch(`${kv.url}/set/${encodeURIComponent(KV_STORAGE_KEY)}`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${kv.token}`,
@@ -298,8 +303,9 @@ async function saveRegistry(records: StoredVipRecord[]): Promise<void> {
       },
       body: JSON.stringify(JSON.stringify(clean)),
     });
+    return res.ok ? 'kv' : 'memory';
   } catch {
-    // fallback already saved in memory store
+    return 'memory';
   }
 }
 
@@ -333,14 +339,14 @@ async function loadProPasses(): Promise<CloudProPassRecord[]> {
   }
 }
 
-async function saveProPasses(passes: CloudProPassRecord[]): Promise<void> {
+async function saveProPasses(passes: CloudProPassRecord[]): Promise<'kv' | 'memory'> {
   const clean = sanitizeProPasses(passes);
   setProPassMemoryStore(clean);
   const kv = getKvConfig();
-  if (!kv) return;
+  if (!kv) return 'memory';
 
   try {
-    await fetch(`${kv.url}/set/${encodeURIComponent(KV_PRO_PASSES_KEY)}`, {
+    const res = await fetch(`${kv.url}/set/${encodeURIComponent(KV_PRO_PASSES_KEY)}`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${kv.token}`,
@@ -348,8 +354,9 @@ async function saveProPasses(passes: CloudProPassRecord[]): Promise<void> {
       },
       body: JSON.stringify(JSON.stringify(clean)),
     });
+    return res.ok ? 'kv' : 'memory';
   } catch {
-    // fallback already saved in memory store
+    return 'memory';
   }
 }
 
@@ -422,12 +429,12 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
       nextPass,
       ...passes.filter((item) => item.contactKey !== contact.contactKey),
     ];
-    await saveProPasses(updatedPasses);
+    const storageMode = await saveProPasses(updatedPasses);
 
     res.status(200).json({
       ok: true,
       pass: nextPass,
-      storageMode: getKvConfig() ? 'kv' : 'memory',
+      storageMode,
     });
     return;
   }
@@ -460,6 +467,7 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
         restored: false,
         reason: 'EXPIRED',
         expiresAt: matched.expiresAt,
+        error: VIP_EXPIRED_ERROR,
       });
       return;
     }
@@ -470,7 +478,7 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
       deviceId,
     };
     const nextPasses = passes.map((item, idx) => (idx === matchIdx ? updatedPass : item));
-    await saveProPasses(nextPasses);
+    const storageMode = await saveProPasses(nextPasses);
 
     if (updatedPass.vipCode) {
       const entries = await loadRegistry();
@@ -486,7 +494,7 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
     res.status(200).json({
       restored: true,
       pass: updatedPass,
-      storageMode: getKvConfig() ? 'kv' : 'memory',
+      storageMode,
     });
     return;
   }
@@ -512,6 +520,74 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
       return;
     }
 
+    const contact = normalizeContact(body.contact);
+    const passes = await loadProPasses();
+    const matchingContactPass = contact
+      ? passes.find((item) => item.contactKey === contact.contactKey && item.status === 'active')
+      : undefined;
+    const matchingVipPass = passes.find((item) => item.vipCode === code && item.status === 'active');
+
+    if (action === 'verify') {
+      const relevantPass =
+        matchingContactPass && matchingContactPass.paymentId
+          ? matchingContactPass
+          : matchingVipPass ?? matchingContactPass;
+      if (relevantPass) {
+        const expiryMs = Date.parse(relevantPass.expiresAt);
+        if (Number.isFinite(expiryMs) && expiryMs <= Date.now()) {
+          res.status(200).json({
+            allowed: false,
+            reason: 'EXPIRED',
+            expiresAt: relevantPass.expiresAt,
+            error: VIP_EXPIRED_ERROR,
+          });
+          return;
+        }
+      }
+
+      if (!entry.lockedDeviceId) {
+        const updated = entries.map((item, idx) =>
+          idx === targetIdx ? { ...item, lockedDeviceId: deviceId } : item,
+        );
+        await saveRegistry(updated);
+      }
+
+      res.status(200).json({
+        allowed: true,
+        code,
+        lockedDeviceId: deviceId,
+        billingCycle: relevantPass?.billingCycle ?? 'monthly',
+        expiresAt: relevantPass?.expiresAt ?? null,
+      });
+      return;
+    }
+
+    // action === 'activate': require valid email or 10-digit mobile
+    if (!contact) {
+      res.status(400).json({
+        allowed: false,
+        reason: 'CONTACT_REQUIRED',
+        error: VIP_CONTACT_REQUIRED_ERROR,
+      });
+      return;
+    }
+
+    const existingVipExpiryMs = matchingVipPass ? Date.parse(matchingVipPass.expiresAt) : NaN;
+    if (
+      matchingVipPass &&
+      !matchingVipPass.paymentId &&
+      Number.isFinite(existingVipExpiryMs) &&
+      existingVipExpiryMs <= Date.now()
+    ) {
+      res.status(200).json({
+        allowed: false,
+        reason: 'EXPIRED',
+        expiresAt: matchingVipPass.expiresAt,
+        error: VIP_EXPIRED_ERROR,
+      });
+      return;
+    }
+
     if (!entry.lockedDeviceId) {
       const updated = entries.map((item, idx) =>
         idx === targetIdx ? { ...item, lockedDeviceId: deviceId } : item,
@@ -519,39 +595,53 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
       await saveRegistry(updated);
     }
 
-    let cloudExpiresAt: string | null = null;
-    if (action === 'activate') {
-      const contact = normalizeContact(body.contact);
-      if (contact) {
-        const expiresAt = computeExpiryIso('yearly');
-        cloudExpiresAt = expiresAt;
-        const passes = await loadProPasses();
-        const linkedPass: CloudProPassRecord = {
-          id: `pass_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          contactKey: contact.contactKey,
-          contactDisplay: contact.contactDisplay,
-          contactType: contact.contactType,
-          tier: 'vip_bundle',
-          billingCycle: 'yearly',
-          paymentId: null,
-          vipCode: code,
-          deviceId,
-          activatedAt: new Date().toISOString(),
-          expiresAt,
-          status: 'active',
-        };
-        await saveProPasses([
-          linkedPass,
-          ...passes.filter((item) => item.contactKey !== contact.contactKey),
-        ]);
-      }
+    // Preserve active paid Razorpay pass if this contact already has one
+    const hasActivePaidPass = Boolean(
+      matchingContactPass &&
+        matchingContactPass.paymentId &&
+        Number.isFinite(Date.parse(matchingContactPass.expiresAt)) &&
+        Date.parse(matchingContactPass.expiresAt) > Date.now(),
+    );
+
+    // Strict 30-day (monthly) validity from first activation of this VIP code
+    const strictThirtyDayExpiry =
+      matchingVipPass &&
+      !matchingVipPass.paymentId &&
+      Number.isFinite(existingVipExpiryMs) &&
+      existingVipExpiryMs > Date.now()
+        ? matchingVipPass.expiresAt
+        : computeExpiryIso('monthly');
+
+    let storageMode: 'kv' | 'memory' = getKvConfig() ? 'kv' : 'memory';
+    if (!hasActivePaidPass) {
+      const linkedPass: CloudProPassRecord = {
+        id: matchingVipPass?.id || `pass_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        contactKey: contact.contactKey,
+        contactDisplay: contact.contactDisplay,
+        contactType: contact.contactType,
+        tier: 'vip_bundle',
+        billingCycle: 'monthly',
+        paymentId: null,
+        vipCode: code,
+        deviceId,
+        activatedAt: matchingVipPass?.activatedAt ?? new Date().toISOString(),
+        expiresAt: strictThirtyDayExpiry,
+        status: 'active',
+      };
+      storageMode = await saveProPasses([
+        linkedPass,
+        ...passes.filter((item) => item.contactKey !== contact.contactKey),
+      ]);
     }
 
     res.status(200).json({
       allowed: true,
       code,
       lockedDeviceId: deviceId,
-      expiresAt: cloudExpiresAt,
+      billingCycle: hasActivePaidPass && matchingContactPass ? matchingContactPass.billingCycle : 'monthly',
+      expiresAt: hasActivePaidPass && matchingContactPass ? matchingContactPass.expiresAt : strictThirtyDayExpiry,
+      contactDisplay: contact.contactDisplay,
+      storageMode,
     });
     return;
   }
@@ -596,8 +686,32 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
       createdAt: new Date().toISOString().slice(0, 10),
     };
     const updated = [newEntry, ...entries];
-    await saveRegistry(updated);
-    res.status(200).json({ ok: true, entry: newEntry, entries: updated });
+    const storageMode = await saveRegistry(updated);
+    res.status(200).json({ ok: true, entry: newEntry, entries: updated, storageMode });
+    return;
+  }
+
+  if (action === 'save_vip_codes') {
+    if (!isOwnerAuthorized(body.ownerCode)) {
+      res.status(401).json({ ok: false, error: 'Unauthorized' });
+      return;
+    }
+    if (!Array.isArray(body.entries)) {
+      res.status(400).json({ ok: false, error: 'Valid entries array is required' });
+      return;
+    }
+    const existingEntries = await loadRegistry();
+    const existingByCode = new Map(existingEntries.map((item) => [item.code, item]));
+    const sanitizedIncoming = sanitizeRecords(body.entries);
+    const mergedEntries = sanitizedIncoming.map((item) => {
+      const prior = existingByCode.get(item.code);
+      return {
+        ...item,
+        lockedDeviceId: item.lockedDeviceId ?? prior?.lockedDeviceId ?? null,
+      };
+    });
+    const storageMode = await saveRegistry(mergedEntries);
+    res.status(200).json({ ok: true, entries: mergedEntries, storageMode });
     return;
   }
 
@@ -613,8 +727,8 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
     }
     const entries = await loadRegistry();
     const updated = entries.filter((entry) => entry.code !== code && entry.id !== code);
-    await saveRegistry(updated);
-    res.status(200).json({ ok: true, entries: updated });
+    const storageMode = await saveRegistry(updated);
+    res.status(200).json({ ok: true, entries: updated, storageMode });
     return;
   }
 
