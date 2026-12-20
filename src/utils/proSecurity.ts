@@ -163,7 +163,16 @@ async function postVipApi(payload: Record<string, unknown>, timeoutMs = 6000): P
       signal: controller.signal,
       body: JSON.stringify(payload),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      if (res.status === 400) {
+        try {
+          return (await res.json()) as unknown;
+        } catch {
+          return null;
+        }
+      }
+      return null;
+    }
     return (await res.json()) as unknown;
   } catch {
     return null;
@@ -172,6 +181,85 @@ async function postVipApi(payload: Record<string, unknown>, timeoutMs = 6000): P
       window.clearTimeout(timer);
     }
   }
+}
+
+export async function saveVipCodesToServer(
+  entries: VipFriendEntry[],
+): Promise<{ ok: boolean; entries?: VipFriendEntry[]; storageMode?: 'kv' | 'memory' }> {
+  const sanitized = saveActiveVipEntries(entries);
+  const data = await postVipApi({
+    action: 'save_vip_codes',
+    ownerCode: OWNER_MASTER_CODE,
+    entries: sanitized,
+  });
+  if (!data || typeof data !== 'object') {
+    return { ok: false };
+  }
+  const payload = data as {
+    ok?: unknown;
+    entries?: unknown;
+    storageMode?: unknown;
+  };
+  if (payload.ok === true) {
+    const syncedEntries = Array.isArray(payload.entries)
+      ? saveActiveVipEntries(payload.entries as VipFriendEntry[])
+      : sanitized;
+    return {
+      ok: true,
+      entries: syncedEntries,
+      storageMode: payload.storageMode === 'kv' ? 'kv' : 'memory',
+    };
+  }
+  return { ok: false };
+}
+
+export async function grantOwner30DayProViaApi(
+  rawContact: string,
+): Promise<
+  | { ok: true; pass: CloudProPassRecord; storageMode: 'kv' | 'memory' }
+  | { ok: false; error: string }
+> {
+  const parsed = normalizeContactInput(rawContact);
+  if (!parsed) {
+    return {
+      ok: false,
+      error: 'Please enter a valid 10-digit Mobile Number or Email address.',
+    };
+  }
+  const data = await postVipApi({
+    action: 'register_pro',
+    ownerCode: OWNER_MASTER_CODE,
+    contact: parsed.normalized,
+    tier: 'vip_bundle',
+    billingCycle: 'monthly',
+    deviceId: 'dev_owner_grant',
+  });
+  if (!data || typeof data !== 'object') {
+    return {
+      ok: false,
+      error: 'Could not reach cloud server. Please check connection and try again.',
+    };
+  }
+  const payload = data as {
+    ok?: unknown;
+    pass?: CloudProPassRecord;
+    storageMode?: unknown;
+    error?: unknown;
+  };
+  if (payload.ok === true && payload.pass) {
+    return {
+      ok: true,
+      pass: payload.pass,
+      storageMode: payload.storageMode === 'kv' ? 'kv' : 'memory',
+    };
+  }
+  return {
+    ok: false,
+    error:
+      typeof payload.error === 'string' && payload.error
+        ? payload.error
+        : 'Unable to grant 30-day Pro access.',
+  };
 }
 
 export async function fetchOwnerVipListFromServer(): Promise<VipFriendEntry[] | null> {
@@ -248,8 +336,11 @@ export function isValidVipCode(raw: string): boolean {
 }
 
 export type VipActivationResult =
-  | { allowed: true; code: string }
-  | { allowed: false; reason: 'DEVICE_LOCKED' | 'INVALID_OR_REVOKED' | 'NETWORK_ERROR' };
+  | { allowed: true; code: string; expiresAt: string; billingCycle: 'monthly' | 'yearly' }
+  | {
+      allowed: false;
+      reason: 'CONTACT_REQUIRED' | 'EXPIRED' | 'DEVICE_LOCKED' | 'INVALID_OR_REVOKED' | 'NETWORK_ERROR';
+    };
 
 export function normalizeContactInput(
   raw: string,
@@ -279,8 +370,8 @@ export async function activateFriendVipViaApi(
   }
 
   const parsedContact = rawContact ? normalizeContactInput(rawContact) : null;
-  if (parsedContact) {
-    saveRegisteredContact(parsedContact.normalized);
+  if (!parsedContact) {
+    return { allowed: false, reason: 'CONTACT_REQUIRED' };
   }
 
   const deviceId = getOrCreateDeviceId();
@@ -288,12 +379,26 @@ export async function activateFriendVipViaApi(
     code,
     deviceId,
     action: 'activate',
-    ...(parsedContact ? { contact: parsedContact.normalized } : {}),
+    contact: parsedContact.normalized,
   });
 
   if (serverData && typeof serverData === 'object') {
-    const result = serverData as { allowed?: unknown; reason?: unknown };
+    const result = serverData as {
+      allowed?: unknown;
+      reason?: unknown;
+      expiresAt?: unknown;
+      billingCycle?: unknown;
+    };
     if (result.allowed === true) {
+      saveRegisteredContact(parsedContact.normalized);
+      const fallbackExpiresAt = new Date(Date.now() + 30 * 86400000).toISOString();
+      const expiresAt =
+        typeof result.expiresAt === 'string' && Number.isFinite(Date.parse(result.expiresAt))
+          ? result.expiresAt
+          : fallbackExpiresAt;
+      const billingCycle: 'monthly' | 'yearly' =
+        result.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+
       const currentEntries = getActiveVipEntries();
       const existingIdx = currentEntries.findIndex((e) => e.code === code);
       if (existingIdx === -1) {
@@ -321,13 +426,21 @@ export async function activateFriendVipViaApi(
         ...sub,
         isPro: true,
         tier: 'vip_bundle',
+        billingCycle,
         activatedVipCode: code,
         ownerFreePreview: false,
-        registeredContact: parsedContact?.normalized ?? sub.registeredContact ?? null,
+        registeredContact: parsedContact.normalized,
+        expiresAt,
       });
-      return { allowed: true, code };
+      return { allowed: true, code, expiresAt, billingCycle };
     }
 
+    if (result.reason === 'CONTACT_REQUIRED') {
+      return { allowed: false, reason: 'CONTACT_REQUIRED' };
+    }
+    if (result.reason === 'EXPIRED') {
+      return { allowed: false, reason: 'EXPIRED' };
+    }
     return {
       allowed: false,
       reason: result.reason === 'DEVICE_LOCKED' ? 'DEVICE_LOCKED' : 'INVALID_OR_REVOKED',
@@ -517,7 +630,21 @@ export async function verifyVipWithServerOnStartup(): Promise<{
   }
   const deviceId = getOrCreateDeviceId();
   const sub = loadSubscriptionState();
-  if (sub.isOwner || !sub.activatedVipCode) {
+  if (sub.isOwner) {
+    return { checked: false, revoked: false };
+  }
+  if (sub.expiresAt && Number.isFinite(Date.parse(sub.expiresAt)) && Date.parse(sub.expiresAt) <= Date.now()) {
+    saveSubscriptionState({
+      ...sub,
+      isPro: false,
+      tier: 'free',
+      activatedVipCode: null,
+      ownerFreePreview: false,
+      expiresAt: null,
+    });
+    return { checked: true, revoked: true, reason: 'EXPIRED' };
+  }
+  if (!sub.activatedVipCode) {
     return { checked: false, revoked: false };
   }
 
@@ -526,13 +653,19 @@ export async function verifyVipWithServerOnStartup(): Promise<{
     code,
     deviceId,
     action: 'verify',
+    ...(sub.registeredContact ? { contact: sub.registeredContact } : {}),
   });
 
   if (!serverData || typeof serverData !== 'object') {
     return { checked: false, revoked: false };
   }
 
-  const result = serverData as { allowed?: unknown; reason?: unknown };
+  const result = serverData as {
+    allowed?: unknown;
+    reason?: unknown;
+    expiresAt?: unknown;
+    billingCycle?: unknown;
+  };
   if (result.allowed === false) {
     const reason = typeof result.reason === 'string' ? result.reason : 'REVOKED';
     saveSubscriptionState({
@@ -541,11 +674,20 @@ export async function verifyVipWithServerOnStartup(): Promise<{
       tier: 'free',
       activatedVipCode: null,
       ownerFreePreview: false,
+      expiresAt: null,
     });
     if (reason === 'REVOKED' || reason === 'INVALID_OR_REVOKED') {
       saveActiveVipEntries(getActiveVipEntries().filter((e) => e.code !== code));
     }
     return { checked: true, revoked: true, reason };
+  }
+
+  if (typeof result.expiresAt === 'string' && Number.isFinite(Date.parse(result.expiresAt))) {
+    saveSubscriptionState({
+      ...sub,
+      billingCycle: result.billingCycle === 'yearly' ? 'yearly' : sub.billingCycle,
+      expiresAt: result.expiresAt,
+    });
   }
 
   return { checked: true, revoked: false };
@@ -571,15 +713,34 @@ export function buildWhatsappInviteText(friendName: string, code: string): strin
 }
 
 /**
- * Verifies on app startup whether an activatedVipCode is still present in the active VIP list
- * and matches the local deviceId. Never revokes permanent Owner Pro or checkout subscribers.
+ * Verifies on app startup whether an activatedVipCode is still present in the active VIP list,
+ * not expired (strict 30-day VIP validity), and matches the local deviceId.
+ * Never revokes permanent Owner Pro or non-expired checkout subscribers.
  * Returns true if access was revoked.
  */
 export function verifyStartupVipAccess(): boolean {
   if (typeof window === 'undefined') return false;
   const deviceId = getOrCreateDeviceId();
   const sub = loadSubscriptionState();
-  if (sub.isOwner || !sub.activatedVipCode) {
+  if (sub.isOwner) {
+    return false;
+  }
+  if (
+    sub.expiresAt &&
+    Number.isFinite(Date.parse(sub.expiresAt)) &&
+    Date.parse(sub.expiresAt) <= Date.now()
+  ) {
+    saveSubscriptionState({
+      ...sub,
+      isPro: false,
+      tier: 'free',
+      activatedVipCode: null,
+      ownerFreePreview: false,
+      expiresAt: null,
+    });
+    return true;
+  }
+  if (!sub.activatedVipCode) {
     return false;
   }
   const normalizedCode = normalizeVipCode(sub.activatedVipCode);
