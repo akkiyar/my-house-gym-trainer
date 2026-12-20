@@ -354,6 +354,8 @@ export function normalizeContactInput(
       : null;
   }
   let digits = trimmed.replace(/\D/g, '');
+  if (digits.length === 14 && digits.startsWith('0091')) digits = digits.slice(4);
+  if (digits.length === 13 && digits.startsWith('910')) digits = digits.slice(3);
   if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
   if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
   return /^\d{10}$/.test(digits) ? { normalized: digits, type: 'phone' } : null;
