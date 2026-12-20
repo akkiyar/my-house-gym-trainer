@@ -29,9 +29,11 @@ import {
   formatShortDeviceId,
   getActiveVipEntries,
   getVipSyncEndpoint,
+  grantOwner30DayProViaApi,
   normalizeVipCode,
   removeFriendVipEntry,
   resolveSupportTicketFromServer,
+  saveVipCodesToServer,
   syncVipRegistryFromRemote,
 } from '../utils/proSecurity';
 import {
@@ -90,6 +92,13 @@ export function OwnerVipModal({
   const [isLoadingTickets, setIsLoadingTickets] = useState(false);
   const [ticketActionId, setTicketActionId] = useState<string | null>(null);
   const [copiedTicketCode, setCopiedTicketCode] = useState<string | null>(null);
+  const [cloudToast, setCloudToast] = useState<string | null>(null);
+  const [grantContact, setGrantContact] = useState('');
+  const [isGrantingPro, setIsGrantingPro] = useState(false);
+  const [grantFeedback, setGrantFeedback] = useState<{
+    kind: 'ok' | 'error';
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -105,6 +114,9 @@ export function OwnerVipModal({
     setSettingsFeedback(null);
     setBlockDeviceInput('');
     setBlockFeedback(null);
+    setCloudToast(null);
+    setGrantContact('');
+    setGrantFeedback(null);
     setIsLoadingTickets(true);
     void fetchOwnerVipListFromServer().then((serverEntries) => {
       if (active && serverEntries) {
@@ -150,7 +162,14 @@ export function OwnerVipModal({
     setFormError(null);
   };
 
-  const handleAddFriendVip = (e: FormEvent) => {
+  const showCloudSavedToast = (message: string) => {
+    setCloudToast(message);
+    window.setTimeout(() => {
+      setCloudToast((prev) => (prev === message ? null : prev));
+    }, 3600);
+  };
+
+  const handleAddFriendVip = async (e: FormEvent) => {
     e.preventDefault();
     const res = addFriendVipEntry(friendName, customCode);
     if (!res.ok) {
@@ -162,6 +181,38 @@ export function OwnerVipModal({
     setFriendName('');
     setCustomCode('');
     setFormError(null);
+    const cloudRes = await saveVipCodesToServer(res.entries);
+    if (cloudRes.ok) {
+      if (cloudRes.entries) {
+        setEntries(cloudRes.entries);
+      }
+      showCloudSavedToast(pack.ui.ownerSettingsSavedMsg);
+    }
+  };
+
+  const handleGrant30DayPro = async (e: FormEvent) => {
+    e.preventDefault();
+    if (isGrantingPro) return;
+    setIsGrantingPro(true);
+    setGrantFeedback(null);
+    const result = await grantOwner30DayProViaApi(grantContact);
+    setIsGrantingPro(false);
+    if (!result.ok) {
+      setGrantFeedback({
+        kind: 'error',
+        text: result.error || pack.ui.ownerGrantProError,
+      });
+      return;
+    }
+    setGrantContact('');
+    const successText = pack.ui.ownerGrantProSuccess
+      .replace('{contact}', result.pass.contactDisplay)
+      .replace('{date}', result.pass.expiresAt.slice(0, 10));
+    setGrantFeedback({
+      kind: 'ok',
+      text: successText,
+    });
+    showCloudSavedToast(pack.ui.ownerSettingsSavedMsg);
   };
 
   const handleRemoveEntry = (entry: VipFriendEntry) => {
@@ -218,7 +269,10 @@ export function OwnerVipModal({
       blockedDevices: remoteConfig.blockedDevices ?? [],
     };
 
-    const result = await saveRemoteConfigToServer(payload);
+    const [result, vipCloudRes] = await Promise.all([
+      saveRemoteConfigToServer(payload),
+      saveVipCodesToServer(entries),
+    ]);
     setIsSavingSettings(false);
 
     if (!result.ok) {
@@ -229,19 +283,27 @@ export function OwnerVipModal({
       return;
     }
 
+    if (vipCloudRes.ok && vipCloudRes.entries) {
+      setEntries(vipCloudRes.entries);
+    }
+
     onUpdateRemoteConfig(result.config);
     setDraftBanner(result.config.announcementBanner);
     setDraftFreeLimit(String(result.config.freeCoachDailyLimit));
     setDraftProLimit(String(result.config.proCoachDailyLimit));
     setDraftFreeAdsEnabled(result.config.freeAdsEnabled);
     setDraftPaymentUrl(result.config.paymentCheckoutUrl);
+    const savedMsg =
+      result.mode === 'local' && !vipCloudRes.ok
+        ? pack.ui.ownerSettingsLocalSavedMsg
+        : pack.ui.ownerSettingsSavedMsg;
     setSettingsFeedback({
       kind: 'ok',
-      text:
-        result.mode === 'local'
-          ? pack.ui.ownerSettingsLocalSavedMsg
-          : pack.ui.ownerSettingsSavedMsg,
+      text: savedMsg,
     });
+    if (savedMsg === pack.ui.ownerSettingsSavedMsg) {
+      showCloudSavedToast(pack.ui.ownerSettingsSavedMsg);
+    }
   };
 
   const handleBlockDeviceId = async (rawId: string) => {
@@ -678,6 +740,57 @@ export function OwnerVipModal({
           )}
         </form>
 
+        {/* Direct Grant 30-Day Pro to Customer Phone/Email */}
+        <form
+          onSubmit={handleGrant30DayPro}
+          className="mt-4 rounded-2xl border border-emerald-400/35 bg-[#090B0F] p-4 space-y-2.5"
+        >
+          <div>
+            <label
+              htmlFor="owner-grant-pro-input"
+              className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-300"
+            >
+              <Crown className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{pack.ui.ownerGrantProHeading}</span>
+            </label>
+            <p className="mt-0.5 text-[11px] text-[#94A3B8]">
+              {pack.ui.ownerGrantProSubtitle}
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <input
+              id="owner-grant-pro-input"
+              type="text"
+              inputMode="email"
+              value={grantContact}
+              onChange={(e) => {
+                setGrantContact(e.target.value);
+                if (grantFeedback) setGrantFeedback(null);
+              }}
+              placeholder={pack.ui.ownerGrantProPlaceholder}
+              autoComplete="off"
+              className="min-h-[42px] flex-1 min-w-0 rounded-xl border border-white/15 bg-[#10141D] px-3 text-xs font-medium text-[#F2F5F8] placeholder:text-[#64748B] focus:border-emerald-400 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={isGrantingPro}
+              className="min-h-[42px] shrink-0 rounded-xl bg-emerald-400 px-4 text-xs font-extrabold text-[#090B0F] hover:bg-emerald-300 disabled:opacity-60 cursor-pointer"
+            >
+              {isGrantingPro ? pack.ui.ownerGrantProLoading : pack.ui.ownerGrantProAction}
+            </button>
+          </div>
+          {grantFeedback && (
+            <p
+              role={grantFeedback.kind === 'error' ? 'alert' : 'status'}
+              className={`text-xs font-semibold ${
+                grantFeedback.kind === 'error' ? 'text-red-400' : 'text-emerald-300'
+              }`}
+            >
+              {grantFeedback.text}
+            </p>
+          )}
+        </form>
+
         {/* Add / Generate New Friend VIP */}
         <form
           onSubmit={handleAddFriendVip}
@@ -1032,6 +1145,16 @@ export function OwnerVipModal({
           )}
         </div>
       </div>
+
+      {cloudToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed bottom-5 left-1/2 z-[70] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-xl border border-emerald-400/50 bg-emerald-950/95 px-4 py-2.5 text-center text-xs font-bold text-emerald-300 shadow-2xl backdrop-blur-md"
+        >
+          {cloudToast}
+        </div>
+      )}
     </div>
   );
 }
