@@ -186,7 +186,7 @@ export function OwnerVipModal({
       if (cloudRes.entries) {
         setEntries(cloudRes.entries);
       }
-      showCloudSavedToast(pack.ui.ownerSettingsSavedMsg);
+      showCloudSavedToast(pack.ui.ownerCloudSavedToast);
     }
   };
 
@@ -212,7 +212,7 @@ export function OwnerVipModal({
       kind: 'ok',
       text: successText,
     });
-    showCloudSavedToast(pack.ui.ownerSettingsSavedMsg);
+    showCloudSavedToast(pack.ui.ownerCloudSavedToast);
   };
 
   const handleRemoveEntry = (entry: VipFriendEntry) => {
@@ -302,7 +302,7 @@ export function OwnerVipModal({
       text: savedMsg,
     });
     if (savedMsg === pack.ui.ownerSettingsSavedMsg) {
-      showCloudSavedToast(pack.ui.ownerSettingsSavedMsg);
+      showCloudSavedToast(pack.ui.ownerCloudSavedToast);
     }
   };
 
