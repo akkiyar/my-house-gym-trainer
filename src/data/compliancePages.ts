@@ -40,6 +40,10 @@ export const COMPLIANCE_PAGES: CompliancePageEntry[] = [
           heading: 'Editorial Standards',
           body: 'All Fitness & Nutrition Guides published on this site are original, practical resources focused on safe exercise mechanics, sustainable Indian & global nutrition habits, and steady recovery.',
         },
+        {
+          heading: 'Health & Safety Disclaimer',
+          body: 'All workouts, yoga poses, 30-Min Express combos, and AI Coach suggestions are for general fitness and educational purposes only—not medical or physiotherapy advice. Please consult a doctor before starting if you have injuries, heart conditions, pregnancy, PCOS, or chronic pain, and stop immediately if you feel sharp pain or dizziness.',
+        },
       ],
     },
     hi: {
@@ -58,6 +62,10 @@ export const COMPLIANCE_PAGES: CompliancePageEntry[] = [
         {
           heading: 'मूल फिटनेस व डाइट गाइड्स',
           body: 'यहां प्रकाशित सभी फिटनेस और न्यूट्रिशन लेख व्यावहारिक विज्ञान, भारतीय व वैश्विक संतुलित आहार और चोट-मुक्त व्यायाम आदतों पर आधारित हैं।',
+        },
+        {
+          heading: 'स्वास्थ्य एवं सुरक्षा अस्वीकरण',
+          body: 'सभी वर्कआउट, योगा पोज़, 30-मिनट एक्सप्रेस कॉम्बो और AI कोच सुझाव केवल सामान्य फिटनेस और शिक्षा के लिए हैं—चिकित्सीय या फिजियोथेरेपी सलाह नहीं। चोट, हृदय रोग, गर्भावस्था, PCOS या पुराने दर्द में पहले डॉक्टर से परामर्श अवश्य लें।',
         },
       ],
     },
@@ -163,6 +171,10 @@ export const COMPLIANCE_PAGES: CompliancePageEntry[] = [
           heading: '3. Intellectual Property & Availability',
           body: 'All animations, exercise descriptions, and Fitness & Nutrition Guides are proprietary content of My House Gym Trainer. We reserve the right to update features, pricing, and remote configuration settings as needed.',
         },
+        {
+          heading: '4. Medical Safety & Assumption of Risk',
+          body: 'All workouts, yoga poses, 30-Min Express combos, and AI Coach suggestions are strictly for general fitness and educational purposes—not medical or physiotherapy advice. You are encouraged to consult a physician before starting (especially with injuries, heart conditions, pregnancy, PCOS, or chronic pain) and agree to exercise within your personal limits at your own risk and responsibility.',
+        },
       ],
     },
     hi: {
@@ -182,6 +194,10 @@ export const COMPLIANCE_PAGES: CompliancePageEntry[] = [
           heading: '3. सामग्री और सेवा अपडेट',
           body: 'इस वेबसाइट के सभी एनीमेशन, लेख और टेक्स्ट My House Gym Trainer की बौद्धिक संपदा हैं। सेवा सुधार के लिए फीचर्स व सेटिंग्स समय-समय पर अपडेट किए जा सकते हैं।',
         },
+        {
+          heading: '4. चिकित्सीय सुरक्षा और जोखिम की सहमति',
+          body: 'सभी वर्कआउट, योगा पोज़, 30-मिनट एक्सप्रेस कॉम्बो और AI कोच सुझाव केवल सामान्य फिटनेस शिक्षा के लिए हैं—चिकित्सीय या फिजियोथेरेपी सलाह नहीं। चोट, हृदय रोग, गर्भावस्था, PCOS या पुराने दर्द में डॉक्टर से परामर्श लें और स्वयं की ज़िम्मेदारी पर सुरक्षित व्यायाम करें।',
+        },
       ],
     },
   },
@@ -194,15 +210,15 @@ export const COMPLIANCE_PAGES: CompliancePageEntry[] = [
       sections: [
         {
           heading: '1. Educational Purpose Only — Not Medical Advice',
-          body: 'All workouts, yoga sequences, nutrition guides, calorie estimates, and AI coach responses provided in My House Gym Trainer are strictly for general informational and educational purposes and do not replace professional medical advice, diagnosis, or treatment.',
+          body: 'All workouts, yoga poses, 30-Min Express combos, nutrition guides, calorie estimates, and AI Coach suggestions provided in My House Gym Trainer are strictly for general fitness and educational purposes and do not replace professional medical or physiotherapy advice, diagnosis, or treatment.',
         },
         {
           heading: '2. Consult Your Physician',
-          body: 'Always consult a qualified physician before beginning a new exercise or diet regimen—especially if you have pre-existing knee, spine, heart, blood pressure, pregnancy, or metabolic conditions.',
+          body: 'Always consult a qualified physician before beginning a new exercise or diet regimen—especially if you have injuries, heart conditions, pregnancy, PCOS, blood pressure concerns, or chronic pain.',
         },
         {
-          heading: '3. Listen to Your Body',
-          body: 'Stop exercising immediately if you feel sharp pain, dizziness, chest tightness, or shortness of breath. Use our Knee-Safe / Back-Safe injury filters responsibly and train within your personal limits.',
+          heading: '3. Listen to Your Body & Assumption of Risk',
+          body: 'Stop exercising immediately if you feel sharp pain, dizziness, chest tightness, or discomfort. By continuing to use this app, you agree to exercise within your personal limits at your own responsibility and use our Knee-Safe / Back-Safe injury filters responsibly.',
         },
       ],
     },
@@ -213,15 +229,15 @@ export const COMPLIANCE_PAGES: CompliancePageEntry[] = [
       sections: [
         {
           heading: '1. केवल सामान्य जानकारी के लिए — चिकित्सीय सलाह नहीं',
-          body: 'My House Gym Trainer में दिए गए सभी वर्कआउट, योगा पोज़, डाइट लेख और AI कोच उत्तर केवल सामान्य फिटनेस शिक्षा के लिए हैं। यह किसी डॉक्टर की सलाह, निदान या इलाज का विकल्प नहीं हैं।',
+          body: 'My House Gym Trainer में दिए गए सभी वर्कआउट, योगा पोज़, 30-मिनट एक्सप्रेस कॉम्बो, डाइट लेख और AI कोच उत्तर केवल सामान्य फिटनेस शिक्षा के लिए हैं। यह किसी डॉक्टर की सलाह, फिजियोथेरेपी, निदान या इलाज का विकल्प नहीं हैं।',
         },
         {
           heading: '2. डॉक्टर से परामर्श अवश्य लें',
-          body: 'यदि आपको घुटनों, रीढ़, हृदय, ब्लड प्रेशर या किसी अन्य बीमारी की शिकायत है, तो कोई भी नया व्यायाम या डाइट प्लान शुरू करने से पहले योग्य चिकित्सक की सलाह अवश्य लें।',
+          body: 'यदि आपको चोट, हृदय रोग, गर्भावस्था (pregnancy), PCOS, ब्लड प्रेशर या पुराने दर्द की शिकायत है, तो कोई भी नया व्यायाम या डाइट प्लान शुरू करने से पहले योग्य चिकित्सक की सलाह अवश्य लें।',
         },
         {
-          heading: '3. शरीर के संकेतों का सम्मान करें',
-          body: 'तेज़ दर्द, चक्कर या सांस फूलने पर व्यायाम तुरंत रोक दें और अपनी क्षमता के अनुसार Knee-Safe या Back-Safe सुरक्षा मोड का उपयोग करें।',
+          heading: '3. शरीर के संकेतों का सम्मान करें और जोखिम सहमति',
+          body: 'तेज़ दर्द, चक्कर या असुविधा होने पर व्यायाम तुरंत रोक दें। इस ऐप का उपयोग जारी रखकर आप अपनी व्यक्तिगत सीमाओं के भीतर स्वयं की ज़िम्मेदारी पर व्यायाम करने के लिए सहमत होते हैं।',
         },
       ],
     },
