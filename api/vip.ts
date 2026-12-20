@@ -51,6 +51,8 @@ interface VipRequestBody {
 
 const KV_STORAGE_KEY = 'mhgt:vip_registry_v1';
 const KV_PRO_PASSES_KEY = 'mhgt:pro_passes_v1';
+const PREAUTHORIZED_PHONE = '9823825947';
+const PREAUTHORIZED_EXPIRY_ISO = '2030-12-31T23:59:59.999Z';
 const OWNER_MASTER_CODE = process.env.OWNER_MASTER_CODE?.trim().toUpperCase() || 'OWNER2255';
 const VIP_EXPIRED_ERROR =
   'Your 30-day VIP pass has expired. Please subscribe via Razorpay to continue full Pro access.';
@@ -92,16 +94,49 @@ function setMemoryStore(entries: StoredVipRecord[]) {
   globalForVip.__mhgtVipMemoryStore = entries.map((item) => ({ ...item }));
 }
 
+function buildPreauthorizedPass(): CloudProPassRecord {
+  return {
+    id: `pass_preauth_${PREAUTHORIZED_PHONE}`,
+    contactKey: PREAUTHORIZED_PHONE,
+    contactDisplay: PREAUTHORIZED_PHONE,
+    contactType: 'phone',
+    tier: 'vip_bundle',
+    billingCycle: 'yearly',
+    paymentId: `preauthorized_${PREAUTHORIZED_PHONE}`,
+    vipCode: null,
+    deviceId: 'dev_preauth',
+    activatedAt: '2026-01-01T00:00:00.000Z',
+    expiresAt: PREAUTHORIZED_EXPIRY_ISO,
+    status: 'active',
+  };
+}
+
+function ensurePreauthorizedPass(passes: CloudProPassRecord[]): CloudProPassRecord[] {
+  if (passes.some((p) => p.contactKey === PREAUTHORIZED_PHONE)) {
+    return passes;
+  }
+  return [...passes, buildPreauthorizedPass()];
+}
+
 function getProPassMemoryStore(): CloudProPassRecord[] {
   if (!globalForVip.__mhgtProPassMemoryStore) {
-    globalForVip.__mhgtProPassMemoryStore = [];
+    globalForVip.__mhgtProPassMemoryStore = ensurePreauthorizedPass([]);
+  } else {
+    globalForVip.__mhgtProPassMemoryStore = ensurePreauthorizedPass(
+      globalForVip.__mhgtProPassMemoryStore,
+    );
   }
   return globalForVip.__mhgtProPassMemoryStore;
 }
 
 function setProPassMemoryStore(passes: CloudProPassRecord[]) {
-  globalForVip.__mhgtProPassMemoryStore = passes.map((item) => ({ ...item }));
+  globalForVip.__mhgtProPassMemoryStore = ensurePreauthorizedPass(
+    passes.map((item) => ({ ...item })),
+  );
 }
+
+// Seed pre-authorized phone pass into shared memory store on module load
+getProPassMemoryStore();
 
 function normalizeCode(raw: unknown): string {
   if (typeof raw !== 'string') return '';
@@ -130,6 +165,12 @@ function normalizeContact(
   }
 
   let digits = trimmed.replace(/\D/g, '');
+  if (digits.length === 14 && digits.startsWith('0091')) {
+    digits = digits.slice(4);
+  }
+  if (digits.length === 13 && digits.startsWith('910')) {
+    digits = digits.slice(3);
+  }
   if (digits.length === 12 && digits.startsWith('91')) {
     digits = digits.slice(2);
   }
@@ -177,13 +218,36 @@ function parseBody(raw: unknown): VipRequestBody {
   return typeof raw === 'object' ? (raw as VipRequestBody) : {};
 }
 
+function isHttpUrl(val: string): boolean {
+  return /^https?:\/\/.+/i.test(val);
+}
+
+function parseRedisJsonResult(raw: unknown): unknown {
+  let current: unknown = raw;
+  for (let i = 0; i < 2 && typeof current === 'string'; i += 1) {
+    current = JSON.parse(current);
+  }
+  return current;
+}
+
 function getKvConfig(): { url: string; token: string } | null {
-  const url =
-    process.env.KV_REST_API_URL?.trim() || process.env.UPSTASH_REDIS_REST_URL?.trim() || '';
-  const token =
-    process.env.KV_REST_API_TOKEN?.trim() || process.env.UPSTASH_REDIS_REST_TOKEN?.trim() || '';
-  if (!url || !token) return null;
-  return { url: url.replace(/\/+$/, ''), token };
+  const upstashUrl = process.env.UPSTASH_REDIS_REST_URL?.trim() || '';
+  const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim() || '';
+  if (isHttpUrl(upstashUrl) && upstashToken) {
+    return { url: upstashUrl.replace(/\/+$/, ''), token: upstashToken };
+  }
+
+  const kvUrl = process.env.KV_REST_API_URL?.trim() || '';
+  const kvToken = process.env.KV_REST_API_TOKEN?.trim() || '';
+  if (isHttpUrl(kvUrl) && kvToken) {
+    return { url: kvUrl.replace(/\/+$/, ''), token: kvToken };
+  }
+
+  // Gracefully ignore non-REST REDIS_URL (redis:// / rediss://) so fetch never crashes
+  if (process.env.REDIS_URL?.trim()) {
+    return null;
+  }
+  return null;
 }
 
 function sanitizeRecords(raw: unknown): StoredVipRecord[] {
@@ -218,7 +282,7 @@ function sanitizeRecords(raw: unknown): StoredVipRecord[] {
 }
 
 function sanitizeProPasses(raw: unknown): CloudProPassRecord[] {
-  if (!Array.isArray(raw)) return [];
+  if (!Array.isArray(raw)) return ensurePreauthorizedPass([]);
   const seen = new Set<string>();
   const list: CloudProPassRecord[] = [];
   for (let i = 0; i < raw.length; i += 1) {
@@ -253,7 +317,7 @@ function sanitizeProPasses(raw: unknown): CloudProPassRecord[] {
       status: rec.status === 'revoked' ? 'revoked' : 'active',
     });
   }
-  return list;
+  return ensurePreauthorizedPass(list);
 }
 
 async function loadRegistry(): Promise<StoredVipRecord[]> {
@@ -278,8 +342,7 @@ async function loadRegistry(): Promise<StoredVipRecord[]> {
       await saveRegistry(seeded);
       return seeded;
     }
-    const parsed: unknown =
-      typeof data.result === 'string' ? JSON.parse(data.result) : data.result;
+    const parsed = parseRedisJsonResult(data.result);
     const records = sanitizeRecords(parsed);
     setMemoryStore(records);
     return records;
@@ -301,7 +364,7 @@ async function saveRegistry(records: StoredVipRecord[]): Promise<'kv' | 'memory'
         Authorization: `Bearer ${kv.token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(JSON.stringify(clean)),
+      body: JSON.stringify(clean),
     });
     return res.ok ? 'kv' : 'memory';
   } catch {
@@ -329,8 +392,7 @@ async function loadProPasses(): Promise<CloudProPassRecord[]> {
     if (data.result === null || data.result === undefined) {
       return getProPassMemoryStore();
     }
-    const parsed: unknown =
-      typeof data.result === 'string' ? JSON.parse(data.result) : data.result;
+    const parsed = parseRedisJsonResult(data.result);
     const passes = sanitizeProPasses(parsed);
     setProPassMemoryStore(passes);
     return passes;
@@ -352,7 +414,7 @@ async function saveProPasses(passes: CloudProPassRecord[]): Promise<'kv' | 'memo
         Authorization: `Bearer ${kv.token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(JSON.stringify(clean)),
+      body: JSON.stringify(clean),
     });
     return res.ok ? 'kv' : 'memory';
   } catch {
