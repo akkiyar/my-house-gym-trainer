@@ -38,6 +38,7 @@ const KEYS = {
   coachDailyQuota: 'mhgt_coach_daily_quota',
   userName: 'mhgt_user_name',
   registeredContact: 'mhgt_registered_contact',
+  safetyConsent: 'mhgt_safety_consent_v1',
 } as const;
 
 export const DEFAULT_COACH_CUSTOMIZATION: CoachCustomization = {
@@ -327,13 +328,25 @@ export function loadSubscriptionState(): SubscriptionState {
         const parsed = parsedRaw as Partial<SubscriptionState>;
         const isOwner = Boolean(parsed.isOwner);
         const ownerFreePreview = isOwner && Boolean(parsed.ownerFreePreview);
+        const parsedExpiresAt =
+          typeof parsed.expiresAt === 'string' && parsed.expiresAt.trim()
+            ? parsed.expiresAt.trim()
+            : null;
+        const parsedExpiryMs = parsedExpiresAt ? Date.parse(parsedExpiresAt) : NaN;
+        const isExpired =
+          !isOwner &&
+          Boolean(parsedExpiresAt) &&
+          Number.isFinite(parsedExpiryMs) &&
+          parsedExpiryMs <= Date.now();
         const isPro = ownerFreePreview
           ? false
           : isOwner
             ? true
-            : typeof parsed.isPro === 'boolean'
-              ? parsed.isPro
-              : fallbackPro;
+            : isExpired
+              ? false
+              : typeof parsed.isPro === 'boolean'
+                ? parsed.isPro
+                : fallbackPro;
         const tier: SubscriptionTier = !isPro
           ? 'free'
           : isOwner
@@ -347,8 +360,9 @@ export function loadSubscriptionState(): SubscriptionState {
           billingCycle: parsed.billingCycle === 'monthly' ? 'monthly' : 'yearly',
           autoDebit: typeof parsed.autoDebit === 'boolean' ? parsed.autoDebit : true,
           isOwner,
-          activatedVipCode:
-            typeof parsed.activatedVipCode === 'string' && parsed.activatedVipCode.trim()
+          activatedVipCode: isExpired
+            ? null
+            : typeof parsed.activatedVipCode === 'string' && parsed.activatedVipCode.trim()
               ? parsed.activatedVipCode.trim().toUpperCase()
               : null,
           ownerFreePreview,
@@ -356,10 +370,7 @@ export function loadSubscriptionState(): SubscriptionState {
             typeof parsed.registeredContact === 'string' && parsed.registeredContact.trim()
               ? parsed.registeredContact.trim()
               : loadRegisteredContact(),
-          expiresAt:
-            typeof parsed.expiresAt === 'string' && parsed.expiresAt.trim()
-              ? parsed.expiresAt.trim()
-              : null,
+          expiresAt: parsedExpiresAt,
         };
       }
     }
@@ -937,6 +948,15 @@ export function saveRegisteredContact(contact: string): string | null {
   if (!cleaned) return null;
   writeStorageItem(KEYS.registeredContact, cleaned);
   return cleaned;
+}
+
+export function loadSafetyConsentAccepted(): boolean {
+  if (typeof window === 'undefined') return true;
+  return readStorageItem(KEYS.safetyConsent) === 'accepted';
+}
+
+export function saveSafetyConsentAccepted(accepted: boolean): void {
+  writeStorageItem(KEYS.safetyConsent, accepted ? 'accepted' : '');
 }
 
 /**
