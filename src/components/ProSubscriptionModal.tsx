@@ -126,6 +126,10 @@ export function ProSubscriptionModal({
     text: string;
   } | null>(null);
   const [vipCode, setVipCode] = useState('');
+  const [vipContact, setVipContact] = useState<string>(
+    () => registeredContact || loadRegisteredContact() || '',
+  );
+  const [vipContactError, setVipContactError] = useState<string | null>(null);
   const [vipError, setVipError] = useState<string | null>(null);
   const [isActivatingVip, setIsActivatingVip] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
@@ -145,6 +149,7 @@ export function ProSubscriptionModal({
       if (saved) {
         setProContact(saved);
         setRestoreContact(saved);
+        setVipContact(saved);
       }
     }
   }, [activeBillingCycle, isPro, activeTier, modalContext, registeredContact, isOpen]);
@@ -158,6 +163,7 @@ export function ProSubscriptionModal({
       setIsRestoring(false);
       setRestoreFeedback(null);
       setVipCode('');
+      setVipContactError(null);
       setVipError(null);
       setIsActivatingVip(false);
     }
@@ -342,6 +348,7 @@ export function ProSubscriptionModal({
     if (isOwnerMasterCode(normalized)) {
       setVipCode('');
       setVipError(null);
+      setVipContactError(null);
       setProContactError(null);
       onOwnerMasterActivated?.();
       onClose();
@@ -353,15 +360,16 @@ export function ProSubscriptionModal({
       return;
     }
 
-    const parsedContact = normalizeContactInput(proContact);
+    const parsedContact = normalizeContactInput(vipContact);
     if (!parsedContact) {
-      setProContactError(pack.ui.vipCodeContactRequiredMsg);
+      setVipContactError(pack.ui.vipCodeContactRequiredMsg);
       setVipError(pack.ui.vipCodeContactRequiredMsg);
       return;
     }
 
     setIsActivatingVip(true);
     setVipError(null);
+    setVipContactError(null);
     setProContactError(null);
     const result = await activateFriendVipViaApi(normalized, parsedContact.normalized);
     setIsActivatingVip(false);
@@ -369,7 +377,10 @@ export function ProSubscriptionModal({
     if (result.allowed) {
       setVipCode('');
       setVipError(null);
+      setVipContactError(null);
       setProContactError(null);
+      setProContact(parsedContact.normalized);
+      setRestoreContact(parsedContact.normalized);
       onUnlockPro(
         true,
         result.billingCycle,
@@ -936,56 +947,95 @@ export function ProSubscriptionModal({
             </button>
           </div>
 
-          <form onSubmit={handleActivateVipCode}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label
-              htmlFor="vip-code-input"
-              className="flex items-center gap-1.5 text-[11px] font-semibold text-[#94A3B8]"
-            >
-              <KeyRound className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-              <span>{pack.ui.vipCodeSectionLabel} (30-Day Pass)</span>
-            </label>
-            {isOwner && onOpenOwnerPanel && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenOwnerPanel();
-                }}
-                className="inline-flex min-h-[28px] items-center rounded-lg border border-amber-400/40 bg-amber-400/15 px-2.5 text-[11px] font-bold text-amber-300 hover:bg-amber-400/25 cursor-pointer"
+          <form
+            onSubmit={handleActivateVipCode}
+            className="rounded-2xl border border-amber-400/25 bg-[#090B0F] p-3.5 space-y-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[#F2F5F8]">
+                <KeyRound className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                <span>{pack.ui.vipCodeSectionLabel} (30-Day Pass)</span>
+              </div>
+              {isOwner && onOpenOwnerPanel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenOwnerPanel();
+                  }}
+                  className="inline-flex min-h-[28px] items-center rounded-lg border border-amber-400/40 bg-amber-400/15 px-2.5 text-[11px] font-bold text-amber-300 hover:bg-amber-400/25 cursor-pointer"
+                >
+                  {pack.ui.ownerOpenPanelButton}
+                </button>
+              )}
+            </div>
+
+            <div>
+              <label
+                htmlFor="vip-contact-input"
+                className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-200"
               >
-                {pack.ui.ownerOpenPanelButton}
-              </button>
+                <Mail className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+                <span>{pack.ui.vipCodeContactInputLabel}</span>
+              </label>
+              <input
+                id="vip-contact-input"
+                type="text"
+                inputMode="email"
+                value={vipContact}
+                onChange={(e) => {
+                  setVipContact(e.target.value);
+                  if (vipContactError) setVipContactError(null);
+                  if (vipError === pack.ui.vipCodeContactRequiredMsg) setVipError(null);
+                }}
+                placeholder={pack.ui.proContactPlaceholder}
+                autoComplete="email"
+                className="mt-1.5 min-h-[40px] w-full rounded-xl border border-white/15 bg-[#10141D] px-3 text-xs font-medium text-[#F2F5F8] placeholder:text-[#64748B] focus:border-amber-400 focus:outline-none"
+              />
+              {vipContactError && vipContactError !== vipError && (
+                <p className="mt-1 text-[11px] font-semibold text-red-400" role="alert">
+                  {vipContactError}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label
+                htmlFor="vip-code-input"
+                className="block text-[11px] font-semibold text-[#94A3B8]"
+              >
+                {pack.ui.vipCodeSectionLabel}
+              </label>
+              <div className="mt-1 flex items-center gap-2">
+                <input
+                  id="vip-code-input"
+                  type="text"
+                  value={vipCode}
+                  onChange={(e) => {
+                    setVipCode(e.target.value);
+                    if (vipError) setVipError(null);
+                  }}
+                  placeholder={pack.ui.vipCodePlaceholder}
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="min-h-[40px] flex-1 min-w-0 rounded-xl border border-white/15 bg-[#10141D] px-3 text-xs font-medium text-[#F2F5F8] placeholder:text-[#64748B] focus:border-[#C6FF00] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={isActivatingVip}
+                  className="min-h-[40px] shrink-0 rounded-xl border border-[#C6FF00]/40 bg-[#C6FF00]/15 px-3.5 text-xs font-bold text-[#C6FF00] hover:bg-[#C6FF00]/25 disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C6FF00]"
+                >
+                  {pack.ui.vipCodeActivateAction}
+                </button>
+              </div>
+            </div>
+
+            {vipError && (
+              <p className="text-[11px] font-medium text-red-400" role="alert">
+                {vipError}
+              </p>
             )}
-          </div>
-          <div className="mt-1.5 flex items-center gap-2">
-            <input
-              id="vip-code-input"
-              type="text"
-              value={vipCode}
-              onChange={(e) => {
-                setVipCode(e.target.value);
-                if (vipError) setVipError(null);
-              }}
-              placeholder={pack.ui.vipCodePlaceholder}
-              autoCapitalize="characters"
-              autoComplete="off"
-              spellCheck={false}
-              className="min-h-[40px] flex-1 min-w-0 rounded-xl border border-white/15 bg-[#090B0F] px-3 text-xs font-medium text-[#F2F5F8] placeholder:text-[#64748B] focus:border-[#C6FF00] focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={isActivatingVip}
-              className="min-h-[40px] shrink-0 rounded-xl border border-[#C6FF00]/40 bg-[#C6FF00]/15 px-3.5 text-xs font-bold text-[#C6FF00] hover:bg-[#C6FF00]/25 disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C6FF00]"
-            >
-              {pack.ui.vipCodeActivateAction}
-            </button>
-          </div>
-          {vipError && (
-            <p className="mt-1.5 text-[11px] font-medium text-red-400" role="alert">
-              {vipError}
-            </p>
-          )}
           </form>
         </div>
       </div>
