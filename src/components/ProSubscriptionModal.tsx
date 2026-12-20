@@ -342,6 +342,7 @@ export function ProSubscriptionModal({
     if (isOwnerMasterCode(normalized)) {
       setVipCode('');
       setVipError(null);
+      setProContactError(null);
       onOwnerMasterActivated?.();
       onClose();
       return;
@@ -352,22 +353,31 @@ export function ProSubscriptionModal({
       return;
     }
 
+    const parsedContact = normalizeContactInput(proContact);
+    if (!parsedContact) {
+      setProContactError(pack.ui.vipCodeContactRequiredMsg);
+      setVipError(pack.ui.vipCodeContactRequiredMsg);
+      return;
+    }
+
     setIsActivatingVip(true);
     setVipError(null);
-    const parsedContact = normalizeContactInput(proContact);
-    const result = await activateFriendVipViaApi(normalized, parsedContact?.normalized);
+    setProContactError(null);
+    const result = await activateFriendVipViaApi(normalized, parsedContact.normalized);
     setIsActivatingVip(false);
 
     if (result.allowed) {
       setVipCode('');
       setVipError(null);
+      setProContactError(null);
       onUnlockPro(
         true,
-        selectedCycle,
+        result.billingCycle,
         autoDebit,
         'vip_bundle',
         result.code,
-        parsedContact?.normalized ?? registeredContact ?? null,
+        parsedContact.normalized,
+        result.expiresAt,
       );
       onVipCodeActivated?.(result.code);
       onClose();
@@ -375,11 +385,15 @@ export function ProSubscriptionModal({
     }
 
     setVipError(
-      result.reason === 'DEVICE_LOCKED'
-        ? pack.ui.vipCodeDeviceLockedMsg
-        : result.reason === 'NETWORK_ERROR'
-          ? pack.ui.vipCodeVerifyNetworkError
-          : pack.ui.vipCodeInvalidMsg,
+      result.reason === 'CONTACT_REQUIRED'
+        ? pack.ui.vipCodeContactRequiredMsg
+        : result.reason === 'EXPIRED'
+          ? pack.ui.restoreProExpired
+          : result.reason === 'DEVICE_LOCKED'
+            ? pack.ui.vipCodeDeviceLockedMsg
+            : result.reason === 'NETWORK_ERROR'
+              ? pack.ui.vipCodeVerifyNetworkError
+              : pack.ui.vipCodeInvalidMsg,
     );
   };
 
@@ -772,6 +786,7 @@ export function ProSubscriptionModal({
               onChange={(e) => {
                 setProContact(e.target.value);
                 if (proContactError) setProContactError(null);
+                if (vipError === pack.ui.vipCodeContactRequiredMsg) setVipError(null);
               }}
               placeholder={pack.ui.proContactPlaceholder}
               autoComplete="email"
@@ -928,7 +943,7 @@ export function ProSubscriptionModal({
               className="flex items-center gap-1.5 text-[11px] font-semibold text-[#94A3B8]"
             >
               <KeyRound className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-              <span>{pack.ui.vipCodeSectionLabel}</span>
+              <span>{pack.ui.vipCodeSectionLabel} (30-Day Pass)</span>
             </label>
             {isOwner && onOpenOwnerPanel && (
               <button
