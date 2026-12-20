@@ -16,6 +16,7 @@ import { OwnerVipModal } from './components/OwnerVipModal';
 import { PrivacyDisclaimerModal } from './components/PrivacyDisclaimerModal';
 import { ProgressModal } from './components/ProgressModal';
 import { ProSubscriptionModal } from './components/ProSubscriptionModal';
+import { SafetyDisclaimerModal } from './components/SafetyDisclaimerModal';
 import { SideNavDrawer } from './components/SideNavDrawer';
 import { SponsoredAdModal } from './components/SponsoredAdModal';
 import { SwitchRoutineModal } from './components/SwitchRoutineModal';
@@ -77,6 +78,7 @@ import {
   loadCoachCustomization,
   loadLanguage,
   loadOverloadLevel,
+  loadSafetyConsentAccepted,
   loadStoredPlansState,
   loadStreakData,
   loadSubscriptionState,
@@ -93,6 +95,7 @@ import {
   saveLanguage,
   saveOverloadLevel,
   savePlanDayComplete,
+  saveSafetyConsentAccepted,
   saveSubscriptionState,
   saveUserName,
   saveWeeklyDayComplete,
@@ -212,12 +215,30 @@ export default function App() {
 
   const [urlActivationToken] = useState<UrlActivationToken>(() => consumeProActivationUrlToken());
   const [securityNotice, setSecurityNotice] = useState<
-    'protected' | 'vip_activated' | 'owner_activated' | 'vip_device_locked' | 'device_blocked' | null
+    | 'protected'
+    | 'vip_activated'
+    | 'owner_activated'
+    | 'vip_device_locked'
+    | 'vip_expired'
+    | 'device_blocked'
+    | null
   >(() => {
     if (isDeviceBlocked(getOrCreateDeviceId(), loadRemoteConfig().blockedDevices)) {
       return 'device_blocked';
     }
-    return urlActivationToken?.type === 'owner' ? 'owner_activated' : null;
+    if (urlActivationToken?.type === 'owner') {
+      return 'owner_activated';
+    }
+    const existingSub = loadSubscriptionState();
+    if (
+      !existingSub.isOwner &&
+      existingSub.expiresAt &&
+      Number.isFinite(Date.parse(existingSub.expiresAt)) &&
+      Date.parse(existingSub.expiresAt) <= Date.now()
+    ) {
+      return 'vip_expired';
+    }
+    return null;
   });
   const [subscription, setSubscription] = useState<SubscriptionState>(() => {
     const initialBlocked = isDeviceBlocked(getOrCreateDeviceId(), loadRemoteConfig().blockedDevices);
@@ -303,6 +324,14 @@ export default function App() {
   const [isComplianceOpen, setIsComplianceOpen] = useState(false);
   const [complianceInitialPage, setComplianceInitialPage] = useState<CompliancePageId>('about');
   const [isSideMenuOpen, setIsSideMenuOpen] = useState(false);
+  const [hasAcceptedSafety, setHasAcceptedSafety] = useState<boolean>(() =>
+    loadSafetyConsentAccepted(),
+  );
+
+  const handleAcceptSafetyConsent = useCallback(() => {
+    saveSafetyConsentAccepted(true);
+    setHasAcceptedSafety(true);
+  }, []);
 
   const openCompliancePage = useCallback((page: CompliancePageId) => {
     setComplianceInitialPage(page);
@@ -626,6 +655,8 @@ export default function App() {
           setSecurityNotice('vip_activated');
         } else if (res.reason === 'DEVICE_LOCKED') {
           setSecurityNotice('vip_device_locked');
+        } else if (res.reason === 'EXPIRED') {
+          setSecurityNotice('vip_expired');
         }
         return;
       }
@@ -638,6 +669,8 @@ export default function App() {
         setStreakData(loadStreakData(updated.isPro && updated.tier !== 'free'));
         if (verifyRes.reason === 'DEVICE_LOCKED') {
           setSecurityNotice('vip_device_locked');
+        } else if (verifyRes.reason === 'EXPIRED') {
+          setSecurityNotice('vip_expired');
         }
       }
 
@@ -656,9 +689,10 @@ export default function App() {
 
   useEffect(() => {
     if (!securityNotice) return;
+    const duration = securityNotice === 'vip_expired' ? 6000 : 3200;
     const timer = window.setTimeout(() => {
       setSecurityNotice(null);
-    }, 3200);
+    }, duration);
     return () => window.clearTimeout(timer);
   }, [securityNotice]);
 
@@ -2884,6 +2918,17 @@ export default function App() {
               {pack.ui.medicalDisclaimerLink}
             </button>
           </nav>
+
+          <p className="rounded-xl border border-amber-400/20 bg-amber-400/[0.06] px-3 py-2 text-[11px] leading-relaxed text-[#CBD5E1]">
+            {pack.ui.footerMedicalDisclaimer}{' '}
+            <button
+              type="button"
+              onClick={() => openCompliancePage('disclaimer')}
+              className="font-semibold text-amber-300 underline underline-offset-2 hover:text-amber-200 cursor-pointer"
+            >
+              {pack.ui.medicalDisclaimerLink}
+            </button>
+          </p>
         </div>
       </footer>
 
@@ -3140,14 +3185,21 @@ export default function App() {
               ? pack.ui.ownerProActivatedNotice
               : securityNotice === 'vip_activated'
                 ? pack.ui.proUrlActivatedNotice
-                : securityNotice === 'vip_device_locked'
-                  ? pack.ui.vipCodeDeviceLockedMsg
-                  : securityNotice === 'device_blocked'
-                    ? `🚫 ${pack.ui.accountRestrictedNotice}`
-                    : pack.ui.securityProtectionNotice}
+                : securityNotice === 'vip_expired'
+                  ? pack.ui.restoreProExpired
+                  : securityNotice === 'vip_device_locked'
+                    ? pack.ui.vipCodeDeviceLockedMsg
+                    : securityNotice === 'device_blocked'
+                      ? `🚫 ${pack.ui.accountRestrictedNotice}`
+                      : pack.ui.securityProtectionNotice}
           </span>
         </div>
       )}
+      <SafetyDisclaimerModal
+        isOpen={!hasAcceptedSafety}
+        language={language}
+        onAccept={handleAcceptSafetyConsent}
+      />
     </div>
   );
 }
