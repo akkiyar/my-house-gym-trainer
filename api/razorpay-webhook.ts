@@ -63,6 +63,12 @@ function normalizeContact(
   }
 
   let digits = trimmed.replace(/\D/g, '');
+  if (digits.length === 14 && digits.startsWith('0091')) {
+    digits = digits.slice(4);
+  }
+  if (digits.length === 13 && digits.startsWith('910')) {
+    digits = digits.slice(3);
+  }
   if (digits.length === 12 && digits.startsWith('91')) {
     digits = digits.slice(2);
   }
@@ -189,13 +195,36 @@ function setProPassMemoryStore(passes: CloudProPassRecord[]) {
 // Seed pre-authorized phone into the shared in-memory store on module load.
 getProPassMemoryStore();
 
+function isHttpUrl(val: string): boolean {
+  return /^https?:\/\/.+/i.test(val);
+}
+
+function parseRedisJsonResult(raw: unknown): unknown {
+  let current: unknown = raw;
+  for (let i = 0; i < 2 && typeof current === 'string'; i += 1) {
+    current = JSON.parse(current);
+  }
+  return current;
+}
+
 function getKvConfig(): { url: string; token: string } | null {
-  const url =
-    process.env.KV_REST_API_URL?.trim() || process.env.UPSTASH_REDIS_REST_URL?.trim() || '';
-  const token =
-    process.env.KV_REST_API_TOKEN?.trim() || process.env.UPSTASH_REDIS_REST_TOKEN?.trim() || '';
-  if (!url || !token) return null;
-  return { url: url.replace(/\/+$/, ''), token };
+  const upstashUrl = process.env.UPSTASH_REDIS_REST_URL?.trim() || '';
+  const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim() || '';
+  if (isHttpUrl(upstashUrl) && upstashToken) {
+    return { url: upstashUrl.replace(/\/+$/, ''), token: upstashToken };
+  }
+
+  const kvUrl = process.env.KV_REST_API_URL?.trim() || '';
+  const kvToken = process.env.KV_REST_API_TOKEN?.trim() || '';
+  if (isHttpUrl(kvUrl) && kvToken) {
+    return { url: kvUrl.replace(/\/+$/, ''), token: kvToken };
+  }
+
+  // Gracefully ignore non-REST REDIS_URL (redis:// / rediss://) so fetch never crashes
+  if (process.env.REDIS_URL?.trim()) {
+    return null;
+  }
+  return null;
 }
 
 async function loadProPasses(): Promise<CloudProPassRecord[]> {
@@ -218,8 +247,7 @@ async function loadProPasses(): Promise<CloudProPassRecord[]> {
     if (data.result === null || data.result === undefined) {
       return getProPassMemoryStore();
     }
-    const parsed: unknown =
-      typeof data.result === 'string' ? JSON.parse(data.result) : data.result;
+    const parsed = parseRedisJsonResult(data.result);
     const passes = sanitizeProPasses(parsed);
     setProPassMemoryStore(passes);
     return passes;
@@ -241,7 +269,7 @@ async function saveProPasses(passes: CloudProPassRecord[]): Promise<'kv' | 'memo
         Authorization: `Bearer ${kv.token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(JSON.stringify(clean)),
+      body: JSON.stringify(clean),
     });
     return res.ok ? 'kv' : 'memory';
   } catch {
