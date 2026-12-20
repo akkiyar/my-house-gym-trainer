@@ -683,6 +683,7 @@ export interface LanguagePack {
     vipCodePlaceholder: string;
     vipCodeActivateAction: string;
     vipCodeInvalidMsg: string;
+    vipCodeContactRequiredMsg: string;
     vipCodeDeviceLockedMsg: string;
     vipCodeVerifyNetworkError: string;
     vipDeviceBoundBadge: string;
@@ -726,6 +727,13 @@ export interface LanguagePack {
     ownerSettingsSavedMsg: string;
     ownerSettingsLocalSavedMsg: string;
     ownerInvalidPaymentUrlError: string;
+    ownerGrantProHeading: string;
+    ownerGrantProSubtitle: string;
+    ownerGrantProPlaceholder: string;
+    ownerGrantProAction: string;
+    ownerGrantProLoading: string;
+    ownerGrantProSuccess: string;
+    ownerGrantProError: string;
     mySubDeviceIdLabel: string;
     mySubDeviceIdCopied: string;
     accountRestrictedNotice: string;
@@ -750,6 +758,21 @@ export interface LanguagePack {
     privacyPoint3Title: string;
     privacyPoint3Body: string;
     privacyAgreeAction: string;
+    // First-Time User Safety & Medical Consent Modal + Persistent Disclaimer
+    safetyModalBadge: string;
+    safetyModalTitle: string;
+    safetyModalSubtitle: string;
+    safetyPoint1Title: string;
+    safetyPoint1Body: string;
+    safetyPoint2Title: string;
+    safetyPoint2Body: string;
+    safetyPoint3Title: string;
+    safetyPoint3Body: string;
+    safetyCheckboxLabel: string;
+    safetyAgreeButton: string;
+    footerMedicalDisclaimer: string;
+    policyMedicalBannerTitle: string;
+    policyMedicalBannerBody: string;
     // BMI Calculator Tool
     bmiNavLabel: string;
     bmiModalTitle: string;
