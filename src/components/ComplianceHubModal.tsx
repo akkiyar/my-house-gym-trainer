@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, Mail, ShieldCheck, X } from 'lucide-react';
+import { AlertTriangle, BookOpen, Mail, ShieldCheck, X } from 'lucide-react';
 import {
   COMPLIANCE_PAGES,
   CompliancePageId,
@@ -156,6 +156,23 @@ export function ComplianceHubModal({
 
         {/* Page Body */}
         <div className="mt-4 space-y-3">
+          {(activePage === 'about' || activePage === 'terms') && (
+            <div className="flex items-start gap-2.5 rounded-2xl border border-amber-400/35 bg-amber-400/10 p-3.5">
+              <AlertTriangle
+                className="mt-0.5 h-4 w-4 shrink-0 text-amber-300"
+                aria-hidden="true"
+              />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-amber-200">
+                  {pack.ui.policyMedicalBannerTitle}
+                </p>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-[#E2E8F0]">
+                  {pack.ui.policyMedicalBannerBody}
+                </p>
+              </div>
+            </div>
+          )}
+
           {content.sections.map((section, idx) => (
             <section
               key={idx}
