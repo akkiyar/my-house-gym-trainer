@@ -683,6 +683,7 @@ export interface LanguagePack {
     vipCodePlaceholder: string;
     vipCodeActivateAction: string;
     vipCodeInvalidMsg: string;
+    vipCodeContactInputLabel: string;
     vipCodeContactRequiredMsg: string;
     vipCodeDeviceLockedMsg: string;
     vipCodeVerifyNetworkError: string;
@@ -725,6 +726,7 @@ export interface LanguagePack {
     ownerSaveSettingsAction: string;
     ownerSavingSettingsAction: string;
     ownerSettingsSavedMsg: string;
+    ownerCloudSavedToast: string;
     ownerSettingsLocalSavedMsg: string;
     ownerInvalidPaymentUrlError: string;
     ownerGrantProHeading: string;
