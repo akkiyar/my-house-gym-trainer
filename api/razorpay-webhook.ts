@@ -581,9 +581,21 @@ export default async function handler(
   const keysToReplace = new Set(contactsToSave.map((c) => c.contactKey));
   const newPasses: CloudProPassRecord[] = contactsToSave.map((contact) => {
     const prior = existingPasses.find((p) => p.contactKey === contact.contactKey);
-    const isDuplicatePayment = Boolean(prior && prior.paymentId === paymentId && prior.status === 'active');
+    const priorExpiryMs = prior ? Date.parse(prior.expiresAt) : NaN;
+    const isPriorExpired = Boolean(prior && Number.isFinite(priorExpiryMs) && priorExpiryMs <= Date.now());
+    const isPriorVip = Boolean(prior && (prior.vipCode !== null || !prior.paymentId));
+    const isDuplicatePayment = Boolean(
+      prior &&
+        !isPriorExpired &&
+        !isPriorVip &&
+        prior.paymentId === paymentId &&
+        prior.status === 'active',
+    );
     return {
-      id: isDuplicatePayment && prior ? prior.id : `pass_rzp_${Date.now()}_${contact.contactType}_${Math.random().toString(36).slice(2, 6)}`,
+      id:
+        isDuplicatePayment && prior
+          ? prior.id
+          : `pass_rzp_${Date.now()}_${contact.contactType}_${Math.random().toString(36).slice(2, 6)}`,
       contactKey: contact.contactKey,
       contactDisplay: contact.contactDisplay,
       contactType: contact.contactType,
