@@ -494,6 +494,7 @@ export function AskVoiceCoachModal({
                       selfieZoom: customization.selfieZoom ?? 1,
                       isSpeaking: telemetry.active,
                       voiceLevel: telemetry.level,
+                      gender: customization.gender,
                     }}
                   >
                     {/* Shoulders */}
@@ -504,7 +505,7 @@ export function AskVoiceCoachModal({
                       strokeWidth="1.5"
                     />
                     {/* Head Base */}
-                    <circle cx="32" cy="29" r="16" fill="#F1C27D" />
+                    <circle cx="32" cy="29" r="16" fill={customization.gender === 'female' ? '#E2A47A' : '#DC9C70'} />
                     {/* Eyes */}
                     <circle cx="26.5" cy="28" r="1.7" fill="#0F172A" />
                     <circle cx="37.5" cy="28" r="1.7" fill="#0F172A" />
@@ -524,6 +525,7 @@ export function AskVoiceCoachModal({
                       hairstyle={customization.hairstyle}
                       outfitHex={outfitHex}
                       dir={0}
+                      renderFace={false}
                     />
                   </CoachAvatarContext.Provider>
                 </svg>
