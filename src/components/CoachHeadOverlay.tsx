@@ -1,11 +1,13 @@
 import { createContext, useContext, useId } from 'react';
-import { CoachHairstyle } from '../types/workout';
+import { CoachGender, CoachHairstyle } from '../types/workout';
+import { RealisticHeadOverlay } from './RealisticAnatomy';
 
 export interface CoachAvatarContextValue {
   selfieAvatar: string | null;
   selfieZoom: number;
   isSpeaking: boolean;
   voiceLevel: number;
+  gender?: CoachGender;
 }
 
 export const CoachAvatarContext = createContext<CoachAvatarContextValue>({
@@ -13,6 +15,7 @@ export const CoachAvatarContext = createContext<CoachAvatarContextValue>({
   selfieZoom: 1,
   isSpeaking: false,
   voiceLevel: 0,
+  gender: 'male',
 });
 
 export function HairCap({
@@ -22,6 +25,7 @@ export function HairCap({
   hairstyle,
   outfitHex,
   dir = 0,
+  renderFace = true,
 }: {
   cx: number;
   cy: number;
@@ -29,8 +33,9 @@ export function HairCap({
   hairstyle: CoachHairstyle;
   outfitHex: string;
   dir?: -1 | 0 | 1;
+  renderFace?: boolean;
 }) {
-  const { selfieAvatar, selfieZoom, isSpeaking, voiceLevel } = useContext(CoachAvatarContext);
+  const { selfieAvatar, selfieZoom, isSpeaking, voiceLevel, gender } = useContext(CoachAvatarContext);
   const rawId = useId();
   const clipId = `coach-head-clip-${rawId.replace(/:/g, '')}`;
 
@@ -162,48 +167,16 @@ export function HairCap({
   }
 
   return (
-    <g>
-      {hairstyle === 'ponytail' && (
-        <path
-          d={
-            dir === 1
-              ? `M ${cx - r * 0.7} ${cy - r * 0.5} Q ${cx - r * 1.5} ${cy - r * 0.7} ${cx - r * 1.3} ${cy + r * 0.55}`
-              : dir === -1
-                ? `M ${cx + r * 0.7} ${cy - r * 0.5} Q ${cx + r * 1.5} ${cy - r * 0.7} ${cx + r * 1.3} ${cy + r * 0.55}`
-                : `M ${cx + r * 0.55} ${cy - r * 0.8} Q ${cx + r * 1.45} ${cy - r * 0.9} ${cx + r * 1.3} ${cy + r * 0.25}`
-          }
-          fill="none"
-          stroke="#141821"
-          strokeWidth={r * 0.55}
-          strokeLinecap="round"
-        />
-      )}
-      {hairstyle === 'crop' && (
-        <path
-          d={`M ${cx - r * 0.95} ${cy - r * 0.35} Q ${cx} ${cy - r * 1.55} ${cx + r * 0.95} ${cy - r * 0.35}`}
-          fill="#141821"
-        />
-      )}
-      {hairstyle === 'buzz' ? (
-        <path
-          d={`M ${cx - r * 0.88} ${cy - r * 0.38} Q ${cx} ${cy - r * 1.22} ${cx + r * 0.88} ${cy - r * 0.38}`}
-          fill="#141821"
-        />
-      ) : (
-        <path
-          d={`M ${cx - r * 0.95} ${cy - r * 0.35} Q ${cx} ${cy - r * 1.38} ${cx + r * 0.95} ${cy - r * 0.35}`}
-          fill="#141821"
-        />
-      )}
-      <line
-        x1={cx - r * 0.82}
-        y1={cy - r * 0.32}
-        x2={cx + r * 0.82}
-        y2={cy - r * 0.28}
-        stroke={outfitHex}
-        strokeWidth="3.2"
-        strokeLinecap="round"
-      />
-    </g>
+    <RealisticHeadOverlay
+      cx={cx}
+      cy={cy}
+      r={r}
+      hairstyle={hairstyle}
+      outfitHex={outfitHex}
+      dir={dir}
+      isFemale={gender === 'female'}
+      isSpeaking={isSpeaking}
+      renderFace={renderFace}
+    />
   );
 }
