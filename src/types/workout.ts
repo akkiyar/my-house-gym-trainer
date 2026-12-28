@@ -93,7 +93,9 @@ export type ExerciseId =
   | 'express_split_squats'
   | 'express_wall_sit'
   | 'express_wall_angels'
-  | 'express_thoracic_twists';
+  | 'express_thoracic_twists'
+  | 'lying_leg_raises'
+  | 'squat_pulses';
 
 export type EquipmentCategory =
   | 'all'
@@ -448,6 +450,10 @@ export interface LanguagePack {
     restDurationLabel: string;
     filterAll: string;
     filterNoEquipment: string;
+    noEquipBannerTitle: string;
+    noEquipBannerDesc: string;
+    noEquipCardScheduleLabel: string;
+    noEquipRoundLabel: string;
     filterFreeExercises: string;
     filterDumbbells: string;
     filterPlans30: string;
