@@ -14,7 +14,7 @@ import {
   loadCoachDailyQuota,
 } from '../utils/storage';
 import { SpeechTelemetry, voiceCoach } from '../utils/voiceCoach';
-import { CoachAvatarContext, HairCap } from './CoachHeadOverlay';
+
 
 interface SpeechRecognitionResultAlternativeLike {
   transcript: string;
