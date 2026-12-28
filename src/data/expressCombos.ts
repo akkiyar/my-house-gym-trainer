@@ -909,6 +909,12 @@ export function getExpressComboExercises(comboId: ExpressComboId): ExerciseDefin
   return getExpressComboDef(comboId).exercises;
 }
 
+export function getExpressExerciseById(
+  id: keyof typeof EXPRESS_NEW_EXERCISES,
+): ExerciseDefinition {
+  return EXPRESS_NEW_EXERCISES[id];
+}
+
 export function isExpressCalmPoseId(id: ExerciseId): boolean {
   return (
     id === 'balasana' ||
