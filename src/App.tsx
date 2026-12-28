@@ -32,6 +32,12 @@ import { YogaTimesPanel } from './components/YogaTimesPanel';
 import { CompliancePageId, SUPPORT_CONTACT_EMAIL } from './data/compliancePages';
 import { getExpressComboDef, getExpressComboExercises } from './data/expressCombos';
 import { FITNESS_GUIDES } from './data/fitnessGuides';
+import {
+  NO_EQUIP_35M_REST_SECONDS,
+  NO_EQUIP_35M_ROUNDS,
+  NO_EQUIP_35M_WORK_SECONDS,
+  NO_EQUIPMENT_35M_EXERCISES,
+} from './data/noEquipment35m';
 import { getPlanDaySchedule, isPlanDayProLocked, isPlanRestDay } from './data/plans';
 import { EXERCISES, LANGUAGE_PACKS } from './data/translations';
 import { getTodayWeekdayId, getWeeklyDaySchedule } from './data/weeklyRoutine';
@@ -165,6 +171,9 @@ function getEffectiveWorkSeconds(
   mode: SessionMode,
   fallbackWorkSeconds: number,
 ): number {
+  if (category === 'no_equipment') {
+    return NO_EQUIP_35M_WORK_SECONDS;
+  }
   if (category === 'warmup_routine' && exercise) {
     return mode === 'express' ? 15 : exercise.workSeconds;
   }
@@ -200,6 +209,8 @@ export default function App() {
   const [phase, setPhase] = useState<WorkoutPhase>('ready');
   const [currentIndex, setCurrentIndex] = useState(0);
   const [currentSet, setCurrentSet] = useState(1);
+  const [noEquipRound, setNoEquipRound] = useState(1);
+  const pendingNextRoundRef = useRef(false);
   const [isPaused, setIsPaused] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [isBeatsOn, setIsBeatsOn] = useState(false);
@@ -278,6 +289,7 @@ export default function App() {
     return loadStreakData(initialSub.isPro && initialSub.tier !== 'free');
   });
   const [customization, setCustomization] = useState<CoachCustomization>(loadCoachCustomization);
+  const [womensCoachOverride, setWomensCoachOverride] = useState<'male' | 'female' | null>(null);
   const [weightEntries, setWeightEntries] = useState<WeightEntry[]>(loadWeightEntries);
   const [bmiProfile, setBmiProfile] = useState<BmiProfile | null>(loadBmiProfile);
   const [bodyAgeProfile, setBodyAgeProfile] = useState<BodyAgeProfile | null>(loadBodyAgeProfile);
@@ -390,6 +402,18 @@ export default function App() {
     if (equipmentCategory === 'weekly_routine') {
       return getWeeklyDaySchedule(selectedWeekday, injuryMode);
     }
+    if (equipmentCategory === 'no_equipment') {
+      const safePool = NO_EQUIPMENT_35M_EXERCISES.filter(
+        (ex) => injuryMode === 'none' || !ex.contraindications.includes(injuryMode),
+      );
+      if (filter === 'pro') {
+        const proPool = safePool.filter((ex) => ex.isPro);
+        return proPool.length > 0 ? proPool : NO_EQUIPMENT_35M_EXERCISES.filter((ex) => ex.isPro);
+      }
+      if (filter === 'all') return safePool;
+      const catFiltered = safePool.filter((ex) => ex.category === filter);
+      return catFiltered.length > 0 ? catFiltered : safePool;
+    }
 
     const matchesEquipment = (ex: ExerciseDefinition) =>
       equipmentCategory === 'all' ||
@@ -453,9 +477,11 @@ export default function App() {
     roundWorkSeconds,
   );
   const currentRestSeconds =
-    equipmentCategory === 'express_30m' && sessionMode === 'standard'
-      ? currentExercise.restSeconds
-      : roundRestSeconds;
+    equipmentCategory === 'no_equipment'
+      ? NO_EQUIP_35M_REST_SECONDS
+      : equipmentCategory === 'express_30m' && sessionMode === 'standard'
+        ? currentExercise.restSeconds
+        : roundRestSeconds;
   const isWeeklyAllProLocked =
     isWeeklyView &&
     !hasGymPro &&
@@ -519,6 +545,7 @@ export default function App() {
     overloadLevel,
     currentSet,
     totalSets,
+    noEquipRound,
     safeIndex,
     activeExercises,
     currentExercise,
@@ -550,6 +577,7 @@ export default function App() {
     overloadLevel,
     currentSet,
     totalSets,
+    noEquipRound,
     safeIndex,
     activeExercises,
     currentExercise,
@@ -989,6 +1017,20 @@ export default function App() {
       });
 
       if (nextPlayable === -1) {
+        if (
+          stateRef.current.equipmentCategory === 'no_equipment' &&
+          stateRef.current.noEquipRound < NO_EQUIP_35M_ROUNDS
+        ) {
+          const roundRestartIdx = activeExercises.findIndex((ex) => !ex.isPro || hasEffectivePro);
+          if (roundRestartIdx !== -1) {
+            pendingNextRoundRef.current = true;
+            voiceCoach.playTone('rest');
+            setPhase('rest');
+            setSecondsLeft(currentRestSeconds);
+            speakRestCue(roundRestartIdx, language);
+            return;
+          }
+        }
         beginCooldown(language);
         return;
       }
@@ -1064,6 +1106,18 @@ export default function App() {
     } else if (phase === 'workout') {
       finishCurrentExercise(findNextPlayableIndex(safeIndex + 1));
     } else if (phase === 'rest') {
+      if (pendingNextRoundRef.current) {
+        pendingNextRoundRef.current = false;
+        const firstPlayable = findNextPlayableIndex(0);
+        if (firstPlayable !== -1) {
+          setNoEquipRound((prev) => Math.min(NO_EQUIP_35M_ROUNDS, prev + 1));
+          setCompletedIds(new Set());
+          beginExplaining(firstPlayable);
+        } else {
+          beginCooldown(language);
+        }
+        return;
+      }
       const nextPlayable = findNextPlayableIndex(safeIndex + 1);
       if (nextPlayable !== -1) {
         beginExplaining(nextPlayable);
@@ -1155,6 +1209,9 @@ export default function App() {
       if (nextCategory === 'weekly_routine') {
         setSelectedWeekday(todayWeekday);
       }
+      if (nextCategory !== 'womens_special') {
+        setWomensCoachOverride(null);
+      }
 
       let nextMode = sessionMode;
       if (
@@ -1202,8 +1259,12 @@ export default function App() {
           nextMode,
           nextWorkSeconds,
         );
+      } else if (nextCategory === 'no_equipment') {
+        nextWorkSeconds = NO_EQUIP_35M_WORK_SECONDS;
       }
 
+      pendingNextRoundRef.current = false;
+      setNoEquipRound(1);
       setAdaptationNote(null);
       voiceCoach.stop();
       setCurrentIndex(0);
@@ -1810,6 +1871,18 @@ export default function App() {
     }
 
     if (phase === 'rest') {
+      if (pendingNextRoundRef.current) {
+        pendingNextRoundRef.current = false;
+        const firstPlayable = findNextPlayableIndex(0);
+        if (firstPlayable !== -1) {
+          setNoEquipRound((prev) => Math.min(NO_EQUIP_35M_ROUNDS, prev + 1));
+          setCompletedIds(new Set());
+          beginExplaining(firstPlayable);
+        } else {
+          beginCooldown(language);
+        }
+        return;
+      }
       const nextPlayable = findNextPlayableIndex(safeIndex + 1);
       if (nextPlayable !== -1) {
         beginExplaining(nextPlayable);
@@ -1928,6 +2001,8 @@ export default function App() {
       handleCompleteWeeklyRestDay();
       return;
     }
+    pendingNextRoundRef.current = false;
+    setNoEquipRound(1);
     setCycleCelebration(null);
     setAdaptationNote(null);
     halfTimeAdShownRef.current = false;
@@ -2042,9 +2117,17 @@ export default function App() {
       setIsPaused(false);
       setCompletedIds(new Set());
       setElapsedSeconds(0);
-      setSecondsLeft(nextFilter === 'pro' ? 30 : roundWorkSeconds);
+      pendingNextRoundRef.current = false;
+      setNoEquipRound(1);
+      setSecondsLeft(
+        equipmentCategory === 'no_equipment'
+          ? NO_EQUIP_35M_WORK_SECONDS
+          : nextFilter === 'pro'
+            ? 30
+            : roundWorkSeconds,
+      );
     },
-    [hasGymPro, sessionMode, roundWorkSeconds, openProModalFor],
+    [hasGymPro, sessionMode, roundWorkSeconds, equipmentCategory, openProModalFor],
   );
 
   const handleOpenCustomize = useCallback(() => {
@@ -2058,7 +2141,66 @@ export default function App() {
   const handleUpdateCustomization = useCallback((next: CoachCustomization) => {
     setCustomization(next);
     saveCoachCustomization(next);
-  }, []);
+    if (equipmentCategory === 'womens_special') {
+      setWomensCoachOverride(next.gender);
+    }
+  }, [equipmentCategory]);
+
+  const effectiveCustomization = useMemo<CoachCustomization>(() => {
+    const effectiveGender =
+      equipmentCategory === 'womens_special'
+        ? womensCoachOverride ?? 'female'
+        : customization.gender;
+    if (effectiveGender === customization.gender) return customization;
+    return {
+      ...customization,
+      gender: effectiveGender,
+      hairstyle:
+        effectiveGender === 'female'
+          ? 'ponytail'
+          : customization.hairstyle === 'ponytail'
+            ? 'fade'
+            : customization.hairstyle,
+    };
+  }, [customization, equipmentCategory, womensCoachOverride]);
+
+  const handleToggleCoachGender = useCallback(() => {
+    const nextGender = effectiveCustomization.gender === 'female' ? 'male' : 'female';
+    const nextHair =
+      nextGender === 'female'
+        ? 'ponytail'
+        : effectiveCustomization.hairstyle === 'ponytail'
+          ? 'fade'
+          : effectiveCustomization.hairstyle;
+    if (equipmentCategory === 'womens_special') {
+      setWomensCoachOverride(nextGender);
+    } else {
+      const next: CoachCustomization = {
+        ...customization,
+        gender: nextGender,
+        hairstyle: nextHair,
+      };
+      setCustomization(next);
+      saveCoachCustomization(next);
+    }
+  }, [customization, effectiveCustomization, equipmentCategory]);
+
+  const coachGenderLabel =
+    effectiveCustomization.gender === 'female'
+      ? language === 'hi'
+        ? 'महिला'
+        : language === 'zh'
+          ? '女教练'
+          : language === 'ru'
+            ? 'Жен'
+            : 'Female'
+      : language === 'hi'
+        ? 'पुरुष'
+        : language === 'zh'
+          ? '男教练'
+          : language === 'ru'
+            ? 'Муж'
+            : 'Male';
 
   const handleSaveBmiProfile = useCallback((profile: BmiProfile) => {
     setBmiProfile(profile);
@@ -2480,6 +2622,9 @@ export default function App() {
   }, [equipmentCategory, expressComboId, activeExercises, hasEffectivePro, roundWorkSeconds, roundStretchSeconds, sessionMode]);
 
   const totalTimeFormatted = useMemo(() => {
+    if (equipmentCategory === 'no_equipment' && elapsedSeconds < 10) {
+      return `35${pack.ui.minutesUnit}`;
+    }
     if (equipmentCategory === 'express_30m' && elapsedSeconds < 10) {
       return `30${pack.ui.minutesUnit}`;
     }
@@ -2647,7 +2792,7 @@ export default function App() {
               phase={phase}
               exerciseId={displayedExerciseId}
               activeMuscles={displayedMuscles}
-              customization={customization}
+              customization={effectiveCustomization}
               isPro={hasAnyPaid}
               isStageLocked={isStageLocked}
               lockedTitle={
@@ -2687,6 +2832,8 @@ export default function App() {
               rotationTapHint={pack.ui.rotationTapHint}
               onOpenCustomize={handleOpenCustomize}
               onOpenProModal={() => openProModalFor(getProModalContext(equipmentCategory))}
+              onToggleCoachGender={handleToggleCoachGender}
+              coachGenderLabel={coachGenderLabel}
             />
 
             {phase === 'completed' && (
@@ -2771,11 +2918,20 @@ export default function App() {
               equipmentCategory={equipmentCategory}
               filter={filter}
               injuryMode={injuryMode}
-              workSeconds={roundWorkSeconds}
-              restSeconds={roundRestSeconds}
+              workSeconds={
+                equipmentCategory === 'no_equipment'
+                  ? NO_EQUIP_35M_WORK_SECONDS
+                  : roundWorkSeconds
+              }
+              restSeconds={
+                equipmentCategory === 'no_equipment'
+                  ? NO_EQUIP_35M_REST_SECONDS
+                  : roundRestSeconds
+              }
               isPro={hasEffectivePro}
               overloadLevel={overloadLevel}
               forceLockedPlanDay={isPlanDayLocked || isYogaWeeklyLocked}
+              currentRound={noEquipRound}
               onChangeFilter={handleChangeFilter}
               onSelectExercise={handleSelectExercise}
             />
